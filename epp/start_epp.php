@@ -258,8 +258,8 @@ $server->on('WorkerStart', function(Server $server, int $workerId) use ($pool, $
 
     Swoole\Coroutine::create(function () use ($pool, $permittedIPsTable, $domainTldsTable, $log) {
         try {
-            updatePermittedIPs($pool, $permittedIPsTable);
-            updateDomainTlds($pool, $domainTldsTable);
+            updatePermittedIPs($pool, $permittedIPsTable, $log);
+            updateDomainTlds($pool, $domainTldsTable, $log);
 
             if (count($permittedIPsTable) === 0) {
                 $log->warning('Permitted IPs table is empty after initial load.');
@@ -280,8 +280,8 @@ $server->on('WorkerStart', function(Server $server, int $workerId) use ($pool, $
         $refreshing = true;
 
         try {
-            updatePermittedIPs($pool, $permittedIPsTable);
-            updateDomainTlds($pool, $domainTldsTable);
+            updatePermittedIPs($pool, $permittedIPsTable, $log);
+            updateDomainTlds($pool, $domainTldsTable, $log);
         } catch (\Throwable $e) {
             $log->error('Cache refresh failed: ' . $e->getMessage());
         } finally {
