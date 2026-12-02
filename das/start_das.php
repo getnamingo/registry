@@ -84,22 +84,22 @@ $server->on('receive', function ($server, $fd, $reactorId, $data) use ($c, $pool
         $server->close($fd);
         return;
     }
-    $domain = trim($data);
-    
-    $clientInfo = $server->getClientInfo($fd);
-    $remoteAddr = $clientInfo['remote_ip'];
-
-    if (!isIpWhitelisted($remoteAddr, $pdo)) {
-        if (($c['rately'] == true) && ($rateLimiter->isRateLimited('das', $remoteAddr, $c['limit'], $c['period']))) {
-            $log->error('rate limit exceeded for ' . $remoteAddr);
-            $server->send($fd, "rate limit exceeded. Please try again later");
-            $server->close($fd);
-            return;
-        }
-    }
-    
-    // Perform the DAS lookup
+    $pdoHealthy = true;
     try {
+        $domain = trim($data);
+
+        $clientInfo = $server->getClientInfo($fd);
+        $remoteAddr = $clientInfo['remote_ip'];
+
+        if (!isIpWhitelisted($remoteAddr, $pdo)) {
+            if (($c['rately'] == true) && ($rateLimiter->isRateLimited('das', $remoteAddr, $c['limit'], $c['period']))) {
+                $log->error('rate limit exceeded for ' . $remoteAddr);
+                $server->send($fd, "rate limit exceeded. Please try again later");
+                $server->close($fd);
+                return;
+            }
+        }
+
         // Validate and sanitize the domain name
         if (!$domain) {
             $server->send($fd, "2");
@@ -199,6 +199,7 @@ $server->on('receive', function ($server, $fd, $reactorId, $data) use ($c, $pool
             $log->notice('new request from ' . $remoteAddr . ' | ' . $domain . ' | NOT FOUND');
         }
     } catch (PDOException $e) {
+        $pdoHealthy = false;
         // Handle database exceptions
         $log->error('Database error: ' . $e->getMessage());
         $server->send($fd, "Error connecting to the DAS database");
@@ -209,8 +210,7 @@ $server->on('receive', function ($server, $fd, $reactorId, $data) use ($c, $pool
         $server->send($fd, "Error");
         $server->close($fd);
     } finally {
-        // Return the connection to the pool
-        $pool->put($pdo);
+        releasePooledPdo($pool, $pdo, $pdoHealthy);
         $server->close($fd);
     }
 });
