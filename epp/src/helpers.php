@@ -290,7 +290,7 @@ function registrarEppBalance($db, int $registrarId): ?array {
         accountBalance AS "cashBalance", creditLimit AS "creditLine",
         (accountBalance + creditLimit) AS "balanceAvailable",
         (0 - creditLimit) AS "executionLimit",
-        CASE WHEN thresholdType = 'percent'
+        CASE WHEN thresholdType = \'percent\'
             THEN ROUND(creditLimit * creditThreshold / 100, 2)
             ELSE creditThreshold END AS "notificationThreshold"
         FROM registrar WHERE id = :id LIMIT 1');
