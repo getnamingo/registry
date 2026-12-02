@@ -889,7 +889,7 @@ function dnssec_key2ds($owner, $flags, $protocol, $algorithm, $publickey, array 
 }
 
 // Function to update the permitted IPs from the database
-function updatePermittedIPs($pool, $permittedIPsTable): void {
+function updatePermittedIPs($pool, $permittedIPsTable, $log): void {
     $pdo = null;
     $pdoHealthy = true;
 
@@ -914,8 +914,6 @@ function updatePermittedIPs($pool, $permittedIPsTable): void {
             ' | sqlstate=' . $sqlState .
             ' | driverCode=' . $driverCode .
             ' | file=' . $e->getFile() . ':' . $e->getLine());
-
-        try { $conn->close(); } catch (\Throwable $closeErr) {}
 
         return;
     } finally {
@@ -1535,7 +1533,7 @@ function isSecureAuthInfoTransferEnabled($pdo): bool
     return isSettingEnabled($pdo, 'secureAuthInfoTransfer');
 }
 
-function updateDomainTlds($pool, Swoole\Table $domainTldsTable): void
+function updateDomainTlds($pool, Swoole\Table $domainTldsTable, $log): void
 {
     $pdo = null;
     $pdoHealthy = true;
@@ -1585,8 +1583,6 @@ function updateDomainTlds($pool, Swoole\Table $domainTldsTable): void
             ' | sqlstate=' . $sqlState .
             ' | driverCode=' . $driverCode .
             ' | file=' . $e->getFile() . ':' . $e->getLine());
-
-        try { $conn->close(); } catch (\Throwable $closeErr) {}
 
         return;
     } finally {
