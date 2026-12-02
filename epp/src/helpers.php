@@ -690,6 +690,7 @@ function createTransaction($db, $clid, $clTRID, $clTRIDframe) {
     global $c, $transactionPool;
 
     $transactionDb = null;
+    $transactionDbHealthy = true;
     $table = 'registryTransaction.transaction_identifier';
     if ($c['db_type'] === 'pgsql') {
         $transactionDb = $transactionPool->get(1.0);
@@ -732,9 +733,12 @@ function createTransaction($db, $clid, $clTRID, $clTRIDframe) {
         }
 
         return $db->lastInsertId($c['db_type'] === 'pgsql' ? 'transaction_identifier_id_seq' : null);
+    } catch (PDOException $e) {
+        $transactionDbHealthy = false;
+        throw $e;
     } finally {
         if ($transactionDb) {
-            $transactionPool->put($transactionDb);
+            releasePooledPdo($transactionPool, $transactionDb, $transactionDbHealthy);
         }
     }
 }
@@ -744,6 +748,7 @@ function updateTransaction($db, $cmd, $obj_type, $obj_id, $code, $msg, $svTRID, 
     global $c, $transactionPool;
 
     $transactionDb = null;
+    $transactionDbHealthy = true;
     $table = 'registryTransaction.transaction_identifier';
     if ($c['db_type'] === 'pgsql') {
         $transactionDb = $transactionPool->get(1.0);
@@ -781,9 +786,12 @@ function updateTransaction($db, $cmd, $obj_type, $obj_id, $code, $msg, $svTRID, 
         }
 
         return true;
+    } catch (PDOException $e) {
+        $transactionDbHealthy = false;
+        throw $e;
     } finally {
         if ($transactionDb) {
-            $transactionPool->put($transactionDb);
+            releasePooledPdo($transactionPool, $transactionDb, $transactionDbHealthy);
         }
     }
 }
@@ -888,6 +896,27 @@ function dnssec_key2ds($owner, $flags, $protocol, $algorithm, $publickey, array 
     ];
 }
 
+// Release exactly one borrowed connection, replacing it if it is unhealthy.
+function releasePooledPdo($pool, $pdo, bool $healthy = true): void
+{
+    if (!$pdo) {
+        return;
+    }
+
+    try {
+        if ($healthy) {
+            $pool->put($pdo);
+        } elseif (method_exists($pool, 'discard')) {
+            $pool->discard($pdo);
+        } else {
+            $pool->put(null);
+        }
+    } catch (\Throwable $e) {
+        // A replacement may fail while the database is still offline.
+        error_log('PDO pool release failed: ' . $e->getMessage());
+    }
+}
+
 // Function to update the permitted IPs from the database
 function updatePermittedIPs($pool, $permittedIPsTable, $log): void {
     $pdo = null;
@@ -917,9 +946,7 @@ function updatePermittedIPs($pool, $permittedIPsTable, $log): void {
 
         return;
     } finally {
-        if ($pdo && $pdoHealthy) {
-            $pool->put($pdo);
-        }
+        releasePooledPdo($pool, $pdo, $pdoHealthy);
 
         $pdo = null;
     }
@@ -1539,7 +1566,10 @@ function updateDomainTlds($pool, Swoole\Table $domainTldsTable, $log): void
     $pdoHealthy = true;
 
     try {
-        $pdo = $pool->get();
+        $pdo = $pool->get(1.0);
+        if (!$pdo) {
+            throw new RuntimeException('PDOPool->get() returned null in updateDomainTlds');
+        }
         $stmt = $pdo->query("SELECT tld FROM domain_tld");
         $seen = [];
 
@@ -1586,9 +1616,7 @@ function updateDomainTlds($pool, Swoole\Table $domainTldsTable, $log): void
 
         return;
     } finally {
-        if ($pdo && $pdoHealthy) {
-            $pool->put($pdo);
-        }
+        releasePooledPdo($pool, $pdo, $pdoHealthy);
 
         $pdo = null;
     }

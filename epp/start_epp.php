@@ -232,6 +232,7 @@ $server->on('Connect', function(Server $serv, int $fd) use ($log, $eppExtensions
     }
 
     $greetingDb = null;
+    $greetingDbHealthy = true;
     try {
         $greetingDb = $pool->get(1.0);
         if (!$greetingDb) {
@@ -240,12 +241,11 @@ $server->on('Connect', function(Server $serv, int $fd) use ($log, $eppExtensions
         }
         $secureAuthInfoTransfer = isSecureAuthInfoTransferEnabled($greetingDb);
     } catch (\Throwable $e) {
+        $greetingDbHealthy = !($e instanceof PDOException);
         $conn->close();
         return;
     } finally {
-        if ($greetingDb) {
-            $pool->put($greetingDb);
-        }
+        releasePooledPdo($pool, $greetingDb, $greetingDbHealthy);
     }
     sendGreeting($conn, $eppExtensionsTable, $secureAuthInfoTransfer);
     $log->info("client #{$fd} connected from {$clientIP}");
@@ -1093,9 +1093,7 @@ $server->on('Receive', function(Server $serv, int $fd, int $reactorId, string $d
                 );
             }
 
-            if ($pdoHealthy) {
-                $pool->put($pdo);
-            }
+            releasePooledPdo($pool, $pdo, $pdoHealthy);
         }
 
         $pdo = null;

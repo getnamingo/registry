@@ -13,7 +13,7 @@ declare(strict_types=1);
  */
 
 $source = file_get_contents(__DIR__ . '/../epp/src/helpers.php');
-foreach (['updatePermittedIPs', 'updateDomainTlds'] as $fn) {
+foreach (['releasePooledPdo', 'updatePermittedIPs', 'updateDomainTlds'] as $fn) {
     // The functions are loaded on their own so the test needs neither Swoole nor a database.
     if (!preg_match('/^function ' . $fn . '\(.*?^}/ms', $source, $m)) {
         fwrite(STDERR, "FAIL: function $fn not found\n");
@@ -46,7 +46,10 @@ final class FakePool
 {
     public int $returned = 0;
     public function get(?float $timeout = null): BrokenPdo { return new BrokenPdo(); }
-    public function put(object $conn): void { $this->returned++; }
+    public int $discarded = 0;
+    public function put(?object $conn): void {
+        if ($conn === null) { $this->discarded++; } else { $this->returned++; }
+    }
 }
 
 final class FakeLog
@@ -78,6 +81,24 @@ foreach ([
     $check(count($log->alerts) === 1 && str_contains($log->alerts[0] ?? '', 'gone away'), "$fn logs the real database error");
     $check(count($table) === 1, "$fn keeps the existing cache");
     $check($pool->returned === 0, "$fn does not return a broken connection to the pool");
+    $check($pool->discarded === 1, "$fn releases the broken connection slot");
 }
+
+// Healthy borrows are returned exactly once; failed acquisitions must not be released.
+$pool = new FakePool();
+releasePooledPdo($pool, new stdClass());
+releasePooledPdo($pool, null, false);
+releasePooledPdo($pool, false, false);
+$check($pool->returned === 1 && $pool->discarded === 0, 'only an acquired healthy connection is returned');
+
+// Newer Swoole pools identify the exact connection to discard.
+$pool = new class {
+    public ?object $discarded = null;
+    public function discard(object $conn): void { $this->discarded = $conn; }
+    public function put($conn): void { throw new LogicException('Unexpected put'); }
+};
+$connection = new BrokenPdo();
+releasePooledPdo($pool, $connection, false);
+$check($pool->discarded === $connection, 'discard uses the exact borrowed connection when supported');
 
 exit($failures === 0 ? 0 : 1);

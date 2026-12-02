@@ -93,26 +93,26 @@ $server->on('receive', function ($server, $fd, $reactorId, $data) use ($c, $pool
         $server->close($fd);
         return;
     }
-    $privacy = $c['privacy'];
-    $minimum_data = $c['minimum_data'];
-    $parsedQuery = parseQuery($data);
-    $queryType = $parsedQuery['type'];
-    $queryData = $parsedQuery['data'];
-    
-    $clientInfo = $server->getClientInfo($fd);
-    $remoteAddr = $clientInfo['remote_ip'];
-
-    if (!isIpWhitelisted($remoteAddr, $pdo)) {
-        if (($c['rately'] == true) && ($rateLimiter->isRateLimited('whois', $remoteAddr, $c['limit'], $c['period']))) {
-            $log->error('rate limit exceeded for ' . $remoteAddr);
-            $server->send($fd, "rate limit exceeded. Please try again later");
-            $server->close($fd);
-            return;
-        }
-    }
-
-    // Handle the WHOIS query
+    $pdoHealthy = true;
     try {
+        $privacy = $c['privacy'];
+        $minimum_data = $c['minimum_data'];
+        $parsedQuery = parseQuery($data);
+        $queryType = $parsedQuery['type'];
+        $queryData = $parsedQuery['data'];
+
+        $clientInfo = $server->getClientInfo($fd);
+        $remoteAddr = $clientInfo['remote_ip'];
+
+        if (!isIpWhitelisted($remoteAddr, $pdo)) {
+            if (($c['rately'] == true) && ($rateLimiter->isRateLimited('whois', $remoteAddr, $c['limit'], $c['period']))) {
+                $log->error('rate limit exceeded for ' . $remoteAddr);
+                $server->send($fd, "rate limit exceeded. Please try again later");
+                $server->close($fd);
+                return;
+            }
+        }
+
         switch ($queryType) {
             case 'domain':
                 // Handle domain query
@@ -916,6 +916,7 @@ $server->on('receive', function ($server, $fd, $reactorId, $data) use ($c, $pool
                 $server->send($fd, "Error");
         }
     } catch (PDOException $e) {
+        $pdoHealthy = false;
         // Handle database exceptions
         $log->error('Database error: ' . $e->getMessage());
         $server->send($fd, "Error connecting to the whois database");
@@ -924,10 +925,8 @@ $server->on('receive', function ($server, $fd, $reactorId, $data) use ($c, $pool
         $log->error('Error: ' . $e->getMessage());
         $server->send($fd, "Error");
     } finally {
-        if ($pdo) {
-            $pool->put($pdo);
-            $pdo = null;
-        }
+        releasePooledPdo($pool, $pdo, $pdoHealthy);
+        $pdo = null;
         $server->close($fd);
     }
 });

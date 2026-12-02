@@ -76,20 +76,22 @@ $http->on('request', function ($request, $response) use ($c, $pool, $log, $rateL
         $response->header('Content-Type', 'application/rdap+json');
         $response->status(500);
         $response->end(json_encode(['error' => 'Database failure. Please try again later.']));
+        return;
     }
 
-    $remoteAddr = $request->server['remote_addr'];
-    if (!isIpWhitelisted($remoteAddr, $pdo)) {
-        if (($c['rately'] == true) && ($rateLimiter->isRateLimited('rdap', $remoteAddr, $c['limit'], $c['period']))) {
-            $log->error('rate limit exceeded for ' . $remoteAddr);
-            $response->header('Content-Type', 'application/rdap+json');
-            $response->status(429);
-            $response->end(json_encode(['error' => 'Rate limit exceeded. Please try again later.']));
-            return;
-        }
-    }
-
+    $pdoHealthy = true;
     try {
+        $remoteAddr = $request->server['remote_addr'];
+        if (!isIpWhitelisted($remoteAddr, $pdo)) {
+            if (($c['rately'] == true) && ($rateLimiter->isRateLimited('rdap', $remoteAddr, $c['limit'], $c['period']))) {
+                $log->error('rate limit exceeded for ' . $remoteAddr);
+                $response->header('Content-Type', 'application/rdap+json');
+                $response->status(429);
+                $response->end(json_encode(['error' => 'Rate limit exceeded. Please try again later.']));
+                return;
+            }
+        }
+
         // Extract the request path
         $requestPath = $request->server['request_uri'];
         
@@ -140,17 +142,17 @@ $http->on('request', function ($request, $response) use ($c, $pool, $log, $rateL
         // Handle domain query
         if (preg_match('#^/domain/([^/?]+)#', $requestPath, $matches)) {
             $domainName = $matches[1];
-            handleDomainQuery($request, $response, $pdo, $domainName, $c, $log);
+            handleDomainQuery($request, $response, $pdo, $domainName, $c, $log, $pdoHealthy);
         }
         // Handle entity (contacts) query
         elseif (preg_match('#^/entity/([^/?]+)#', $requestPath, $matches)) {
             $entityHandle = $matches[1];
-            handleEntityQuery($request, $response, $pdo, $entityHandle, $c, $log);
+            handleEntityQuery($request, $response, $pdo, $entityHandle, $c, $log, $pdoHealthy);
         }
         // Handle nameserver query
         elseif (preg_match('#^/nameserver/([^/?]+)#', $requestPath, $matches)) {
             $nameserverHandle = $matches[1];
-            handleNameserverQuery($request, $response, $pdo, $nameserverHandle, $c, $log);
+            handleNameserverQuery($request, $response, $pdo, $nameserverHandle, $c, $log, $pdoHealthy);
         }
         // Handle domain search query
         elseif ($requestPath === '/domains') {
@@ -159,13 +161,13 @@ $http->on('request', function ($request, $response) use ($c, $pool, $log, $rateL
 
                 if (isset($queryParams['name'])) {
                     $searchPattern = $queryParams['name'];
-                    handleDomainSearchQuery($request, $response, $pdo, $searchPattern, $c, $log, 'name');
+                    handleDomainSearchQuery($request, $response, $pdo, $searchPattern, $c, $log, 'name', $pdoHealthy);
                 } elseif (isset($queryParams['nsLdhName'])) {
                     $searchPattern = $queryParams['nsLdhName'];
-                    handleDomainSearchQuery($request, $response, $pdo, $searchPattern, $c, $log, 'nsLdhName');
+                    handleDomainSearchQuery($request, $response, $pdo, $searchPattern, $c, $log, 'nsLdhName', $pdoHealthy);
                 } elseif (isset($queryParams['nsIp'])) {
                     $searchPattern = $queryParams['nsIp'];
-                    handleDomainSearchQuery($request, $response, $pdo, $searchPattern, $c, $log, 'nsIp');
+                    handleDomainSearchQuery($request, $response, $pdo, $searchPattern, $c, $log, 'nsIp', $pdoHealthy);
                 } else {
                     $response->header('Content-Type', 'application/rdap+json');
                     $response->status(404);
@@ -184,10 +186,10 @@ $http->on('request', function ($request, $response) use ($c, $pool, $log, $rateL
 
                 if (isset($queryParams['name'])) {
                     $searchPattern = $queryParams['name'];
-                    handleNameserverSearchQuery($request, $response, $pdo, $searchPattern, $c, $log, 'name');
+                    handleNameserverSearchQuery($request, $response, $pdo, $searchPattern, $c, $log, 'name', $pdoHealthy);
                 } elseif (isset($queryParams['ip'])) {
                     $searchPattern = $queryParams['ip'];
-                    handleNameserverSearchQuery($request, $response, $pdo, $searchPattern, $c, $log, 'ip');
+                    handleNameserverSearchQuery($request, $response, $pdo, $searchPattern, $c, $log, 'ip', $pdoHealthy);
                 } else {
                     $response->header('Content-Type', 'application/rdap+json');
                     $response->status(404);
@@ -206,10 +208,10 @@ $http->on('request', function ($request, $response) use ($c, $pool, $log, $rateL
 
                 if (isset($queryParams['fn'])) {
                     $searchPattern = $queryParams['fn'];
-                    handleEntitySearchQuery($request, $response, $pdo, $searchPattern, $c, $log, 'fn');
+                    handleEntitySearchQuery($request, $response, $pdo, $searchPattern, $c, $log, 'fn', $pdoHealthy);
                 } elseif (isset($queryParams['handle'])) {
                     $searchPattern = $queryParams['handle'];
-                    handleEntitySearchQuery($request, $response, $pdo, $searchPattern, $c, $log, 'handle');
+                    handleEntitySearchQuery($request, $response, $pdo, $searchPattern, $c, $log, 'handle', $pdoHealthy);
                 } else {
                     $response->header('Content-Type', 'application/rdap+json');
                     $response->status(404);
@@ -231,6 +233,7 @@ $http->on('request', function ($request, $response) use ($c, $pool, $log, $rateL
             $response->end(json_encode(['errorCode' => 404,'title' => 'Not Found','error' => 'Endpoint not found']));
         }
     } catch (PDOException $e) {
+        $pdoHealthy = false;
         // Handle database exceptions
         $log->error('Database error: ' . $e->getMessage());
         $response->status(500);
@@ -245,8 +248,7 @@ $http->on('request', function ($request, $response) use ($c, $pool, $log, $rateL
         $response->end(json_encode(['General error:' => $e->getMessage()]));
         return;
     } finally {
-        // Return the connection to the pool
-        $pool->put($pdo);
+        releasePooledPdo($pool, $pdo, $pdoHealthy);
     }
 
 });
@@ -254,7 +256,7 @@ $http->on('request', function ($request, $response) use ($c, $pool, $log, $rateL
 // Start the server
 $http->start();
 
-function handleDomainQuery($request, $response, $pdo, $domainName, $c, $log) {
+function handleDomainQuery($request, $response, $pdo, $domainName, $c, $log, bool &$pdoHealthy) {
     // Extract and validate the domain name from the request
     $domain = urldecode($domainName);
     $domain = trim($domain);
@@ -392,6 +394,7 @@ function handleDomainQuery($request, $response, $pdo, $domainName, $c, $log) {
                 $stmt->bindParam(':name', $settingName);
                 $stmt->execute();
             } catch (PDOException $e) {
+                $pdoHealthy = false;
                 $log->error('DB Connection failed: ' . $e->getMessage());
                 $response->status(500);
                 $response->header('Content-Type', 'application/rdap+json');
@@ -808,6 +811,7 @@ function handleDomainQuery($request, $response, $pdo, $domainName, $c, $log) {
             $stmt->bindParam(':name', $settingName);
             $stmt->execute();
         } catch (PDOException $e) {
+            $pdoHealthy = false;
             $log->error('DB Connection failed: ' . $e->getMessage());
             $response->status(500);
             $response->header('Content-Type', 'application/rdap+json');
@@ -824,6 +828,7 @@ function handleDomainQuery($request, $response, $pdo, $domainName, $c, $log) {
         $response->status(200);
         $response->end(json_encode($rdapResponse, JSON_UNESCAPED_SLASHES));
     } catch (PDOException $e) {
+        $pdoHealthy = false;
         $log->error('DB Connection failed: ' . $e->getMessage());
         $response->header('Content-Type', 'application/rdap+json');
         $response->status(503);
@@ -838,7 +843,7 @@ function handleDomainQuery($request, $response, $pdo, $domainName, $c, $log) {
     }
 }
 
-function handleEntityQuery($request, $response, $pdo, $entityHandle, $c, $log) {
+function handleEntityQuery($request, $response, $pdo, $entityHandle, $c, $log, bool &$pdoHealthy) {
     // Extract and validate the entity handle from the request
     $entity = trim($entityHandle);
 
@@ -872,6 +877,7 @@ function handleEntityQuery($request, $response, $pdo, $entityHandle, $c, $log) {
                 $stmt->bindParam(':name', $settingName);
                 $stmt->execute();
             } catch (PDOException $e) {
+                $pdoHealthy = false;
                 $log->error('DB Connection failed: ' . $e->getMessage());
                 $response->status(500);
                 $response->header('Content-Type', 'application/rdap+json');
@@ -991,6 +997,7 @@ function handleEntityQuery($request, $response, $pdo, $entityHandle, $c, $log) {
                 $stmt->bindParam(':name', $settingName);
                 $stmt->execute();
             } catch (PDOException $e) {
+                $pdoHealthy = false;
                 $log->error('DB Connection failed: ' . $e->getMessage());
                 $response->status(500);
                 $response->header('Content-Type', 'application/rdap+json');
@@ -1261,6 +1268,7 @@ function handleEntityQuery($request, $response, $pdo, $entityHandle, $c, $log) {
             $stmt->bindParam(':name', $settingName);
             $stmt->execute();
         } catch (PDOException $e) {
+            $pdoHealthy = false;
             $log->error('DB Connection failed: ' . $e->getMessage());
             $response->status(500);
             $response->header('Content-Type', 'application/rdap+json');
@@ -1277,6 +1285,7 @@ function handleEntityQuery($request, $response, $pdo, $entityHandle, $c, $log) {
         $response->status(200);
         $response->end(json_encode($rdapResponse, JSON_UNESCAPED_SLASHES));
     } catch (PDOException $e) {
+        $pdoHealthy = false;
         $log->error('DB Connection failed: ' . $e->getMessage());
         $response->header('Content-Type', 'application/rdap+json');
         $response->status(503);
@@ -1291,7 +1300,7 @@ function handleEntityQuery($request, $response, $pdo, $entityHandle, $c, $log) {
     }
 }
 
-function handleNameserverQuery($request, $response, $pdo, $nameserverHandle, $c, $log) {
+function handleNameserverQuery($request, $response, $pdo, $nameserverHandle, $c, $log, bool &$pdoHealthy) {
     // Extract and validate the nameserver handle from the request
     $ns = urldecode($nameserverHandle);
     $ns = trim($ns);
@@ -1364,6 +1373,7 @@ function handleNameserverQuery($request, $response, $pdo, $nameserverHandle, $c,
                 $stmt->bindParam(':name', $settingName);
                 $stmt->execute();
             } catch (PDOException $e) {
+                $pdoHealthy = false;
                 $log->error('DB Connection failed: ' . $e->getMessage());
                 $response->status(500);
                 $response->header('Content-Type', 'application/rdap+json');
@@ -1664,6 +1674,7 @@ function handleNameserverQuery($request, $response, $pdo, $nameserverHandle, $c,
             $stmt->bindParam(':name', $settingName);
             $stmt->execute();
         } catch (PDOException $e) {
+            $pdoHealthy = false;
             $log->error('DB Connection failed: ' . $e->getMessage());
             $response->status(500);
             $response->header('Content-Type', 'application/rdap+json');
@@ -1680,6 +1691,7 @@ function handleNameserverQuery($request, $response, $pdo, $nameserverHandle, $c,
         $response->status(200);
         $response->end(json_encode($rdapResponse, JSON_UNESCAPED_SLASHES));
     } catch (PDOException $e) {
+        $pdoHealthy = false;
         $log->error('DB Connection failed: ' . $e->getMessage());
         $response->header('Content-Type', 'application/rdap+json');
         $response->status(503);
@@ -1694,7 +1706,7 @@ function handleNameserverQuery($request, $response, $pdo, $nameserverHandle, $c,
     }
 }
 
-function handleDomainSearchQuery($request, $response, $pdo, $searchPattern, $c, $log, $searchType) {
+function handleDomainSearchQuery($request, $response, $pdo, $searchPattern, $c, $log, $searchType, bool &$pdoHealthy) {
     // Extract and validate the domain name from the request
     $domain = urldecode($searchPattern);
     $domain = trim($domain);
@@ -1723,6 +1735,7 @@ function handleDomainSearchQuery($request, $response, $pdo, $searchPattern, $c, 
                 $stmt->bindParam(':name', $settingName);
                 $stmt->execute();
             } catch (PDOException $e) {
+                $pdoHealthy = false;
                 $log->error('DB Connection failed: ' . $e->getMessage());
                 $response->status(500);
                 $response->header('Content-Type', 'application/rdap+json');
@@ -1757,6 +1770,7 @@ function handleDomainSearchQuery($request, $response, $pdo, $searchPattern, $c, 
                 $stmt->bindParam(':name', $settingName);
                 $stmt->execute();
             } catch (PDOException $e) {
+                $pdoHealthy = false;
                 $log->error('DB Connection failed: ' . $e->getMessage());
                 $response->status(500);
                 $response->header('Content-Type', 'application/rdap+json');
@@ -1899,6 +1913,7 @@ function handleDomainSearchQuery($request, $response, $pdo, $searchPattern, $c, 
                 $stmt->bindParam(':name', $settingName);
                 $stmt->execute();
             } catch (PDOException $e) {
+                $pdoHealthy = false;
                 $log->error('DB Connection failed: ' . $e->getMessage());
                 $response->status(500);
                 $response->header('Content-Type', 'application/rdap+json');
@@ -2304,6 +2319,7 @@ function handleDomainSearchQuery($request, $response, $pdo, $searchPattern, $c, 
             $stmt->bindParam(':name', $settingName);
             $stmt->execute();
         } catch (PDOException $e) {
+            $pdoHealthy = false;
             $log->error('DB Connection failed: ' . $e->getMessage());
             $response->status(500);
             $response->header('Content-Type', 'application/rdap+json');
@@ -2320,6 +2336,7 @@ function handleDomainSearchQuery($request, $response, $pdo, $searchPattern, $c, 
         $response->status(200);
         $response->end(json_encode($rdapResponse, JSON_UNESCAPED_SLASHES));
     } catch (PDOException $e) {
+        $pdoHealthy = false;
         $log->error('DB Connection failed: ' . $e->getMessage());
         $response->header('Content-Type', 'application/rdap+json');
         $response->status(503);
@@ -2334,7 +2351,7 @@ function handleDomainSearchQuery($request, $response, $pdo, $searchPattern, $c, 
     }
 }
 
-function handleNameserverSearchQuery($request, $response, $pdo, $searchPattern, $c, $log, $searchType) {
+function handleNameserverSearchQuery($request, $response, $pdo, $searchPattern, $c, $log, $searchType, bool &$pdoHealthy) {
     // Extract and validate the nameserver handle from the request
     $ns = urldecode($searchPattern);
     $ns = trim($ns);
@@ -2448,6 +2465,7 @@ function handleNameserverSearchQuery($request, $response, $pdo, $searchPattern, 
                 $stmt->bindParam(':name', $settingName);
                 $stmt->execute();
             } catch (PDOException $e) {
+                $pdoHealthy = false;
                 $log->error('DB Connection failed: ' . $e->getMessage());
                 $response->status(500);
                 $response->header('Content-Type', 'application/rdap+json');
@@ -2896,6 +2914,7 @@ function handleNameserverSearchQuery($request, $response, $pdo, $searchPattern, 
             $stmt->bindParam(':name', $settingName);
             $stmt->execute();
         } catch (PDOException $e) {
+            $pdoHealthy = false;
             $log->error('DB Connection failed: ' . $e->getMessage());
             $response->status(500);
             $response->header('Content-Type', 'application/rdap+json');
@@ -2912,6 +2931,7 @@ function handleNameserverSearchQuery($request, $response, $pdo, $searchPattern, 
         $response->status(200);
         $response->end(json_encode($rdapResponse, JSON_UNESCAPED_SLASHES));
     } catch (PDOException $e) {
+        $pdoHealthy = false;
         $log->error('DB Connection failed: ' . $e->getMessage());
         $response->header('Content-Type', 'application/rdap+json');
         $response->status(503);
@@ -2926,7 +2946,7 @@ function handleNameserverSearchQuery($request, $response, $pdo, $searchPattern, 
     }
 }
 
-function handleEntitySearchQuery($request, $response, $pdo, $searchPattern, $c, $log, $searchType) {
+function handleEntitySearchQuery($request, $response, $pdo, $searchPattern, $c, $log, $searchType, bool &$pdoHealthy) {
     // Extract and validate the entity handle from the request
     $entity = trim($searchPattern);
 
@@ -3001,6 +3021,7 @@ function handleEntitySearchQuery($request, $response, $pdo, $searchPattern, $c, 
                 $stmt->bindParam(':name', $settingName);
                 $stmt->execute();
             } catch (PDOException $e) {
+                $pdoHealthy = false;
                 $log->error('DB Connection failed: ' . $e->getMessage());
                 $response->status(500);
                 $response->header('Content-Type', 'application/rdap+json');
@@ -3275,6 +3296,7 @@ function handleEntitySearchQuery($request, $response, $pdo, $searchPattern, $c, 
             $stmt->bindParam(':name', $settingName);
             $stmt->execute();
         } catch (PDOException $e) {
+            $pdoHealthy = false;
             $log->error('DB Connection failed: ' . $e->getMessage());
             $response->status(500);
             $response->header('Content-Type', 'application/rdap+json');
@@ -3291,6 +3313,7 @@ function handleEntitySearchQuery($request, $response, $pdo, $searchPattern, $c, 
         $response->status(200);
         $response->end(json_encode($rdapResponse, JSON_UNESCAPED_SLASHES));
     } catch (PDOException $e) {
+        $pdoHealthy = false;
         $log->error('DB Connection failed: ' . $e->getMessage());
         $response->header('Content-Type', 'application/rdap+json');
         $response->status(503);

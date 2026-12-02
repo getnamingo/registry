@@ -96,13 +96,46 @@ function isIpWhitelisted($ip, $pdo) {
     return $count > 0;
 }
 
+// Release exactly one borrowed connection, replacing it if it is unhealthy.
+function releasePooledPdo($pool, $pdo, bool $healthy = true): void
+{
+    if (!$pdo) {
+        return;
+    }
+
+    try {
+        if ($healthy) {
+            $pool->put($pdo);
+        } elseif (method_exists($pool, 'discard')) {
+            $pool->discard($pdo);
+        } else {
+            $pool->put(null);
+        }
+    } catch (\Throwable $e) {
+        // A replacement may fail while the database is still offline.
+        error_log('PDO pool release failed: ' . $e->getMessage());
+    }
+}
+
 // Function to update the permitted IPs from the database
 function updatePermittedIPs($pool, $permittedIPsTable) {
-    $pdo = $pool->get();
-    $query = "SELECT addr FROM registrar_whitelist";
-    $stmt = $pdo->query($query);
-    $permittedIPs = $stmt->fetchAll(PDO::FETCH_COLUMN, 0);
-    $pool->put($pdo);
+    $pdo = null;
+    $pdoHealthy = true;
+    try {
+        $pdo = $pool->get(1.0);
+        if (!$pdo) {
+            throw new RuntimeException('PDOPool->get() returned no connection');
+        }
+        $query = "SELECT addr FROM registrar_whitelist";
+        $stmt = $pdo->query($query);
+        $permittedIPs = $stmt->fetchAll(PDO::FETCH_COLUMN, 0);
+        $stmt->closeCursor();
+    } catch (PDOException $e) {
+        $pdoHealthy = false;
+        throw $e;
+    } finally {
+        releasePooledPdo($pool, $pdo, $pdoHealthy);
+    }
 
     // Manually clear the table by removing each entry
     foreach ($permittedIPsTable as $key => $value) {
