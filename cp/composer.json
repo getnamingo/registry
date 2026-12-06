@@ -36,7 +36,7 @@
         "utopia-php/system": "^0.10.5",
         "bjeavons/zxcvbn-php": "^1.4.2",
         "moneyphp/money": "^4.9.0",
-        "phpmailer/phpmailer": "^6.9.1",
+        "phpmailer/phpmailer": "7.4.1 as 6.9.1",
         "robrichards/xmlseclibs": "^3.1.5",
         "phpseclib/phpseclib": "^3.0.55",
         "jimtools/jwt-auth": "^3.0"
