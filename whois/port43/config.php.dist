@@ -27,6 +27,8 @@ return [
     'privacy' => false,
     'minimum_data' => false,
     'limited_whois' => false,
+    'show_registrant_email' => false, // With minimum_data enabled; respects privacy and contact disclosure
+    'registrant_email_tlds' => [], // Exact TLDs, lowercase without leading dot, e.g. ['edu.ye']
     'roid' => 'XX',
     'rately' => false,
     'limit' => 25,
