@@ -231,6 +231,17 @@ $server->on('receive', function ($server, $fd, $reactorId, $data) use ($c, $pool
                     $res = "Domain Name: ".strtoupper($f['name'])
                         ."\n";
 
+                    if ($minimum_data && !$privacy && ($c['show_registrant_email'] ?? false) === true
+                        && in_array(ltrim(strtolower($tld['tld'] ?? ''), '.'), (array) ($c['registrant_email_tlds'] ?? []), true)) {
+                        $stmtEmail = $pdo->prepare("SELECT email FROM contact WHERE id = :registrant AND disclose_email = '1'");
+                        $stmtEmail->bindParam(':registrant', $f['registrant'], PDO::PARAM_INT);
+                        $stmtEmail->execute();
+                        $email = $stmtEmail->fetchColumn();
+                        if (is_string($email) && $email !== '' && strpbrk($email, "\r\n") === false) {
+                            $res .= "Registrant Email: ".$email."\n";
+                        }
+                    }
+
                     // Add the Internationalized Domain Name line if the condition is met
                     if ($isNonAsciiOrPunycode) {
                         // Convert the domain name to UTF-8 and make it uppercase
