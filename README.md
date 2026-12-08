@@ -164,3 +164,6 @@ If you find Namingo Registry useful, consider donating:
 ## Licensing
 
 Namingo Registry is licensed under the MIT License.
+
+Copyright is held by Association NAMINGO and the respective
+Namingo contributors.

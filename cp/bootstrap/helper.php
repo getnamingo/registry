@@ -3,9 +3,11 @@
 /*
  * Namingo Registry
  *
- * Copyright (c) 2023-2026 Taras Kondratyuk
+ * Copyright (c) 2023-2026 Association NAMINGO
  * Copyright (c) 2025-2026 Namingo contributors
- * Copyright (c) 2026 Terbora Ltd.
+ *
+ * Originally developed by Taras Kondratyuk,
+ * with contributions from Terbora Ltd.
  *
  * Based in part on functions by
  * Hezekiah O. <support@hezecom.com>

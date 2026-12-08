@@ -1,15 +1,19 @@
 <?php
 declare(strict_types=1);
 
-/**
- * Regression test: a database failure while refreshing the EPP IP/TLD caches
- * must be logged with the logger passed in and must keep the existing cache.
+/*
+ * Namingo Registry
  *
- * Previously the catch blocks used an undefined $log and $conn, which turned a
- * PDOException into "Call to a member function alert() on null" and hid the
- * real database error.
+ * Copyright (c) 2023-2026 Association NAMINGO
+ * Copyright (c) 2025-2026 Namingo contributors
  *
- * Usage: php tests/epp-cache-refresh.php
+ * Originally developed by Taras Kondratyuk,
+ * with contributions from Terbora Ltd.
+ *
+ * Licensed under the MIT License.
+ * See the LICENSE file distributed with this software for the full license text.
+ *
+ * SPDX-License-Identifier: MIT
  */
 
 $source = file_get_contents(__DIR__ . '/../epp/src/helpers.php');
