@@ -21,6 +21,7 @@ require_once 'helpers.php';
 $apiKey = $c['exchange_rate_api_key'];
 $baseCurrency = $c['exchange_rate_base_currency'];
 $currencies = $c['exchange_rate_currencies'];
+$keylessUrl = trim($c['exchange_rate_url'] ?? '');
 $outputFile = "/var/www/cp/resources/exchange_rates.json";
 $lockFile = "/tmp/update_exchange_rates.lock";
 $logFilePath = '/var/log/namingo/exchange-rates.log';
@@ -52,6 +53,13 @@ if (is_file($outputFile)) {
 
 // Fetch exchange rates from ExchangeRate.host with API key
 $apiUrl = "https://api.exchangerate.host/live?access_key={$apiKey}&format=1";
+if ($keylessUrl !== '') {
+    // Optional keyless source answering {"base": "EUR", "rates": {"USD": 1.08}}
+    $apiUrl = $keylessUrl . '?' . http_build_query([
+        'base' => $baseCurrency,
+        'symbols' => implode(',', array_diff($currencies, [$baseCurrency])),
+    ]);
+}
 $maxRetries = 3;
 $retryDelay = 5; // seconds
 $response = false;
@@ -82,6 +90,13 @@ if ($httpCode !== 200 || !$response) {
 
 // Decode and validate API response
 $data = json_decode($response, true);
+if ($keylessUrl !== '' && isset($data['base'], $data['rates']) && is_array($data['rates'])) {
+    $quotes = [];
+    foreach ($data['rates'] as $currency => $rate) {
+        $quotes[$data['base'] . $currency] = $rate;
+    }
+    $data = ['source' => $data['base'], 'quotes' => $quotes];
+}
 if (!isset($data['quotes'], $data['source']) || !is_array($data['quotes'])) {
     flock($lock, LOCK_UN);
     fclose($lock);
