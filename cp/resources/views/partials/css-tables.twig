@@ -18,16 +18,6 @@
     {% endif %}
     <link href="/assets/css/sweetalert2.min.css" rel="stylesheet">
     <style>
-        @import url('/assets/fonts/inter/inter.css');
-        :root {
-            --tblr-font-sans-serif: "Inter", -apple-system, BlinkMacSystemFont, San Francisco, Segoe UI, Roboto, Helvetica Neue, sans-serif;
-        }
-        @supports (font-variation-settings: normal) {
-            :root {
-                --tblr-font-sans-serif: "InterVariable", -apple-system, BlinkMacSystemFont, San Francisco, Segoe UI, Roboto, Helvetica Neue, sans-serif;
-                font-optical-sizing: auto;
-            }
-        }
         .small-dropdown .dropdown-item {
             padding: 0.25rem 1.5rem;
         }
@@ -44,6 +34,12 @@
           .responsive-logo {
             height: 24px;
           }
+        }
+        .tabulator {
+            font-size: inherit;
+        }
+        .tabulator-row .tabulator-responsive-collapse table {
+            font-size: inherit;
         }
 {% if _lang == 'ar' or _lang == 'ar_SA' %}
         [dir="rtl"] {
