@@ -817,6 +817,19 @@ function processHostUpdate($conn, $db, $xml, $clid, $database_type, $trans) {
         return;
     }
 
+    if (isset($hostChg)) {
+        $chg_nodes = $xml->xpath('//host:chg/host:name') ?: [];
+        if (!$chg_nodes || trim((string) $chg_nodes[0]) === '') {
+            sendEppError($conn, $db, 2005, 'host:chg requires host:name', $clTRID, $trans);
+            return;
+        }
+        if (count($chg_nodes) !== 1) {
+            sendEppError($conn, $db, 2005, 'host:chg requires exactly one host:name', $clTRID, $trans);
+            return;
+        }
+        $chg_name = (string) $chg_nodes[0];
+    }
+
     $name = strtoupper($name);
 
     $stmt = $db->prepare("SELECT id, clid FROM host WHERE name = ? LIMIT 1");
@@ -962,8 +975,6 @@ function processHostUpdate($conn, $db, $xml, $clid, $database_type, $trans) {
     }
     
     if (isset($hostChg)) {
-        $chg_name = (string) $xml->xpath('//host:chg/host:name')[0];
-
         if (!validateHostName($chg_name)) {
             sendEppError($conn, $db, 2005, 'Invalid host:name', $clTRID, $trans);
             return;
