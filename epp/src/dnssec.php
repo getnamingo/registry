@@ -17,7 +17,7 @@
 
 function dnssec_algorithms(): array
 {
-    return [8, 13, 14, 15, 16, 17, 18];
+    return [8, 13, 14, 15, 16, 17, 18, 19];
 }
 
 function dnssec_digest_lengths(): array
@@ -33,7 +33,7 @@ function dnssec_decode_key(string $publicKey, int $algorithm): string
         throw new InvalidArgumentException('Invalid public key encoding');
     }
     // RFC 9563 and the ML-DSA-44 DNSSEC specification define fixed key sizes.
-    $lengths = [17 => 64, 18 => 1312];
+    $lengths = [17 => 64, 18 => 1312, 19 => 1312];
     if (isset($lengths[$algorithm]) && strlen($binary) !== $lengths[$algorithm]) {
         throw new InvalidArgumentException('Invalid public key length for algorithm ' . $algorithm);
     }

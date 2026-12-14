@@ -881,7 +881,7 @@ function dnssec_key2ds($owner, $flags, $protocol, $algorithm, $publickey, array 
     }
     if (!in_array($flags, [256, 257])) return -2;
     if ($protocol != 3) return -3;
-    if (!in_array($algorithm, [2, 3, 5, 6, 7, 8, 10, 13, 14, 15, 16, 17, 18])) return -4;
+    if (!in_array($algorithm, [2, 3, 5, 6, 7, 8, 10, 13, 14, 15, 16, 17, 18, 19])) return -4;
     try {
         $binary = dnssec_decode_key($publickey, (int)$algorithm);
     } catch (InvalidArgumentException $e) {

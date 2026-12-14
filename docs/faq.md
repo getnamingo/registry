@@ -59,6 +59,7 @@ Namingo's EPP service supports the following standard and proprietary extensions
   - Ed448
   - SM2SM3
   - ML-DSA-44
+  - MTL-ML-DSA-44
 - **Supported Digest Types**:
   - SHA-256
   - SHA-384
