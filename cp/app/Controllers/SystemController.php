@@ -982,7 +982,7 @@ class SystemController extends Controller
                             $dnssecData = ['error' => "Unable to fetch DNSSEC status for $zone."];
                         } else {
                             // Extract all KSKs regardless of algorithm
-                            preg_match_all('/key: (\d+) \((\w+)\), KSK/', $statusOutput, $matches, PREG_SET_ORDER);
+                            preg_match_all('/key: (\d+) \(([\w-]+)\), KSK/', $statusOutput, $matches, PREG_SET_ORDER);
 
                             $dnssecData = [
                                 'zoneName' => $tld['tld'],
@@ -994,14 +994,17 @@ class SystemController extends Controller
                                 $keyId = $match[1];
                                 $algorithm = $match[2];
                                 
-                                // Convert algorithm name to corresponding number for dnssec-dsfromkey
+                                // Normalize algorithm names so hyphenated and compact forms match
+                                $algorithmKey = strtoupper(str_replace('-', '', $algorithm));
                                 $algoMap = [
-                                    'RSASHA1' => '005', 'RSASHA1-NSEC3-SHA1' => '007',
+                                    'RSASHA1' => '005', 'RSASHA1NSEC3SHA1' => '007',
                                     'RSASHA256' => '008', 'RSASHA512' => '010',
                                     'ECDSAP256SHA256' => '013', 'ECDSAP384SHA384' => '014',
-                                    'ED25519' => '015', 'ED448' => '016'
+                                    'ED25519' => '015', 'ED448' => '016',
+                                    'SM2SM3' => '017', 'MLDSA44' => '018',
+                                    'MTLMLDSA44' => '019'
                                 ];
-                                $algoNum = $algoMap[$algorithm] ?? '000'; // Default to unknown if missing
+                                $algoNum = $algoMap[$algorithmKey] ?? '000'; // Default to unknown if missing
 
                                 // Determine if key is active or in rollover state
                                 preg_match("/key: $keyId.*?(?=\\nkey:|\\z)/s", $statusOutput, $keyBlockMatch);
@@ -1088,6 +1091,9 @@ class SystemController extends Controller
                                     14 => 'ECDSAP384SHA384',
                                     15 => 'ED25519',
                                     16 => 'ED448',
+                                    17 => 'SM2SM3',
+                                    18 => 'MLDSA44',
+                                    19 => 'MTLMLDSA44',
                                 ];
 
                                 foreach (preg_split('/\R/', trim($dsOutput)) as $dsRecord) {

@@ -59,7 +59,7 @@ foreach ($fixtures as $fixture) {
     rejects(fn() => dnssec_derive_ds('example.com', 257, 3, $fixture['algorithm'], base64_encode('short')));
 }
 check(App\Lib\Dnssec::fromForm(['dnskeyProtocol' => '3', 'dnskeyDigestType' => '2', 'dsKeyTag' => ''], 'example.com') === null, 'Blank form not ignored');
-rejects(fn() => dnssec_derive_ds('example.com', 257, 3, 19, base64_encode('key')));
+rejects(fn() => dnssec_derive_ds('example.com', 257, 3, 20, base64_encode('key')));
 rejects(fn() => dnssec_derive_ds('example.com', 257, 3, 17, '???'));
 check(dnssec_digest('abc', 6) === '66C7F0F462EEEDD9D1F2D46BDC10E4E24167C4875CF2F7A2297DA02B8F4BA8E0', 'SM3 known answer failed');
 
@@ -190,7 +190,7 @@ foreach ($fixtures as $fixture) {
         check((string)$xml->xpath('//secDNS:pubKey')[0] === $fixture['public_key'], 'Info key truncated');
     }
     $db = new MemoryDb();
-    foreach ([str_replace('<secDNS:alg>'.$fixture['algorithm'].'</secDNS:alg>', '<secDNS:alg>19</secDNS:alg>', dsXml($fixture, 2)),
+    foreach ([str_replace('<secDNS:alg>'.$fixture['algorithm'].'</secDNS:alg>', '<secDNS:alg>20</secDNS:alg>', dsXml($fixture, 2)),
         str_replace($fixture['digests'][2], 'ABC', dsXml($fixture, 2)),
         str_replace(chunk_split($fixture['public_key']), base64_encode('short'), keyXml($fixture))] as $invalid) {
         try {
