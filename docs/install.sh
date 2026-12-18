@@ -619,20 +619,7 @@ sleep 5
 ln -sf /var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/epp.$REGISTRY_DOMAIN/epp.$REGISTRY_DOMAIN.crt /opt/registry/epp/epp.crt
 ln -sf /var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/epp.$REGISTRY_DOMAIN/epp.$REGISTRY_DOMAIN.key /opt/registry/epp/epp.key
 
-log "Installing Control Panel"
-mkdir -p /var/www
-cp -r /opt/registry/cp /var/www
-mv /var/www/cp/env-sample /var/www/cp/.env
-
-# Update .env file with the actual values
-echo "Updating configuration..."
-sed -i "s|https://cp.example.com|https://cp.$REGISTRY_DOMAIN|g" /var/www/cp/.env
-sed -i "s|example.com|$REGISTRY_DOMAIN|g" /var/www/cp/.env
-sed -i "s/DB_USERNAME=root/DB_USERNAME=$DB_USER/g" /var/www/cp/.env
-sed -i "s|^DB_PASSWORD=.*|DB_PASSWORD=$DB_PASSWORD_ESCAPED|" /var/www/cp/.env
-sed -i "s|^DB_DRIVER=.*|DB_DRIVER=$DB_DRIVER|" /var/www/cp/.env
-sed -i "s|^DB_PORT=.*|DB_PORT=$DB_PORT|" /var/www/cp/.env
-
+log "Installing Composer"
 curl -sS https://getcomposer.org/installer -o composer-setup.php
 EXPECTED_SIGNATURE="$(wget -q -O - https://composer.github.io/installer.sig)"
 ACTUAL_SIGNATURE="$(php -r "echo hash_file('sha384', 'composer-setup.php');")"
@@ -655,18 +642,32 @@ curl -fsSL https://github.com/sebastianfeldmann/phpbu/releases/latest/download/p
 chmod +x /tmp/phpbu.phar
 mv /tmp/phpbu.phar /usr/local/bin/phpbu
 
+log "Installing Control Panel"
+mkdir -p /var/www
+cp -r /opt/registry/cp /var/www
+mv /var/www/cp/env-sample /var/www/cp/.env
+
+echo "Updating configuration..."
+sed -i "s|https://cp.example.com|https://cp.$REGISTRY_DOMAIN|g" /var/www/cp/.env
+sed -i "s|example.com|$REGISTRY_DOMAIN|g" /var/www/cp/.env
+sed -i "s/DB_USERNAME=root/DB_USERNAME=$DB_USER/g" /var/www/cp/.env
+sed -i "s|^DB_PASSWORD=.*|DB_PASSWORD=$DB_PASSWORD_ESCAPED|" /var/www/cp/.env
+sed -i "s|^DB_DRIVER=.*|DB_DRIVER=$DB_DRIVER|" /var/www/cp/.env
+sed -i "s|^DB_PORT=.*|DB_PORT=$DB_PORT|" /var/www/cp/.env
+
+log "Installing Control Panel dependencies"
 cd /var/www/cp
 COMPOSER_ALLOW_SUPERUSER=1 composer install --no-interaction --quiet
 
 # Importing the database
-echo "Importing database."
+log "Importing database schema"
 if [ "$DB_TYPE" == "mariadb" ]; then
     mariadb -u "$DB_USER" -p"$DB_PASSWORD" < /opt/registry/database/registry.mariadb.sql
 elif [ "$DB_TYPE" == "pgsql" ]; then
     PGPASSWORD="$DB_PASSWORD" psql -h localhost -U "$DB_USER" -d registry -f /opt/registry/database/registry.postgres.sql
     PGPASSWORD="$DB_PASSWORD" psql -h localhost -U "$DB_USER" -d registryTransaction -f /opt/registry/database/registryTransaction.postgres.sql
 fi
-echo "SQL import completed."
+log "Database import completed"
 
 log "Installing Web WHOIS"
 mkdir -p /var/www/whois
