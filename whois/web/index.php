@@ -257,6 +257,11 @@ $c['disable_whois'] = isset($c['disable_whois']) ? $c['disable_whois'] : false;
                 })
                 .then(response => response.text())
                 .then(data => {
+                    try {
+                        const error = JSON.parse(data)?.error;
+                        if (error) data = 'Error: ' + error;
+                    } catch {}
+
                     document.getElementById('result').innerText = data;
                     document.getElementById('bottom').style.display = 'block';
                     resetAltcha();
@@ -282,9 +287,10 @@ $c['disable_whois'] = isset($c['disable_whois']) ? $c['disable_whois'] : false;
                 })
                 .then(response => response.json())
                 .then(data => {
-                    if (data.error) {
-                        console.error('Error:', data.error);
-                        document.getElementById('result').innerText = 'Error: ' + data.error;
+                    if (data.error || data.errorCode) {
+                        const message = data.error || (data.errorCode === 404 ? 'Domain not found.' : data.title || 'RDAP lookup failed.');
+                        console.error('Error:', message);
+                        document.getElementById('result').innerText = 'Error: ' + message;
                         document.getElementById('bottom').style.display = 'block';
                     } else {
                         let output = parseRDAP(data);
