@@ -338,11 +338,14 @@ To enable exchange rate updates, follow these steps:
 return [
     // Exchange Rate Configuration
     'exchange_rate_api_key' => "", // Your exchangerate.host API key
+    'exchange_rate_url' => "", // Optional keyless source used instead of exchangerate.host, see 1.4.5
     'exchange_rate_base_currency' => "EUR", // Base currency
     'exchange_rate_currencies' => ["USD", "GBP", "JPY", "CAD", "AUD", "CHF"], // Target currencies
 ];
 
 ```
+
+Instead of an exchangerate.host key, `exchange_rate_url` can name a keyless endpoint that accepts `base` and `symbols` and answers `{"base": "EUR", "rates": {"USD": 1.08}}`. Both `https://allratestoday.com/api/compat/frankfurter/latest` and `https://api.frankfurter.dev/v1/latest` do. They publish the European Central Bank reference rates, about 30 currencies, once per working day. If a currency in `exchange_rate_currencies` is missing from the answer, the previous rates file is kept.
 
 2. Enable Exchange Rate Generation
 
@@ -1159,6 +1162,7 @@ return [
 
     // Exchange Rate Configuration
     'exchange_rate_api_key' => "", // Your exchangerate.host API key
+    'exchange_rate_url' => "", // Optional keyless source used instead of exchangerate.host, see 1.4.5
     'exchange_rate_base_currency' => "EUR",
     'exchange_rate_currencies' => ["USD", "GBP", "JPY", "CAD", "AUD", "CHF"], // Configurable list
 ];

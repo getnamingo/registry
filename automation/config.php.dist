@@ -158,6 +158,7 @@ return [
 
     // Exchange Rate Configuration
     'exchange_rate_api_key' => "", // Your exchangerate.host API key
+    'exchange_rate_url' => "", // Optional keyless source used instead of exchangerate.host, e.g. https://allratestoday.com/api/compat/frankfurter/latest (ECB currencies only)
     'exchange_rate_base_currency' => "EUR",
     'exchange_rate_currencies' => ["USD", "GBP", "JPY", "CAD", "AUD", "CHF"], // Configurable list
 
