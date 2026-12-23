@@ -103,6 +103,41 @@ function parseQuery($data) {
     }
 }
 
+function formatWhoisContact(string $role, array $contact, string $roid, bool $privacy): string
+{
+    if (!$contact) {
+        return '';
+    }
+
+    $type = ($contact['type'] ?? '') === 'loc' ? 'loc' : 'int';
+    $address = !$privacy && !empty($contact["disclose_addr_$type"]);
+    $location = $role === 'Registrant' || $address;
+
+    // Missing values stay empty. Only withheld values get the WHOIS redaction marker.
+    $field = static function (string $label, $value, bool $publish): string {
+        if ($value === null || $value === '') {
+            return "\n$label:";
+        }
+
+        return "\n$label: " . ($publish ? str_replace(["\r", "\n"], '', $value) : 'REDACTED');
+    };
+
+    $id = isset($contact['id']) ? 'C' . $contact['id'] . '-' . $roid : '';
+    return $field("Registry $role ID", $id, !$privacy)
+        . $field("$role Name", $contact['name'], !$privacy && !empty($contact["disclose_name_$type"]))
+        . $field("$role Organization", $contact['org'], !$privacy && !empty($contact["disclose_org_$type"]))
+        . $field("$role Street", $contact['street1'], $address)
+        . $field("$role Street", $contact['street2'], $address)
+        . $field("$role Street", $contact['street3'], $address)
+        . $field("$role City", $contact['city'], $address)
+        . $field("$role State/Province", $contact['sp'], $location)
+        . $field("$role Postal Code", $contact['pc'], $address)
+        . $field("$role Country", strtoupper($contact['cc'] ?? ''), $location)
+        . $field("$role Phone", $contact['voice'], !$privacy && !empty($contact['disclose_voice']))
+        . $field("$role Fax", $contact['fax'], !$privacy && !empty($contact['disclose_fax']))
+        . $field("$role Email", $contact['email'], !$privacy && !empty($contact['disclose_email']));
+}
+
 function isIpWhitelisted($ip, $pdo) {
     $stmt = $pdo->prepare("SELECT COUNT(*) FROM registrar_whitelist WHERE addr = :ip");
     $stmt->execute(['ip' => $ip]);
