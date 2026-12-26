@@ -98,6 +98,14 @@ class FinancialsController extends Controller
         [ $invoiceNumber ]
         );
 
+        if ($invoice_details && (int) ($_SESSION['auth_roles'] ?? -1) !== 0) {
+            $allowed = $db->selectValue('SELECT 1 FROM registrar_users WHERE user_id = ? AND registrar_id = ?',
+                [ $_SESSION['auth_user_id'], $invoice_details['registrar_id'] ]);
+            if (!$allowed) {
+                $invoice_details = null;
+            }
+        }
+
         if (!$invoice_details) {
             $this->container->get('flash')->addMessage('error', 'Invoice not found');
             return $response->withHeader('Location', '/invoices')->withStatus(302);

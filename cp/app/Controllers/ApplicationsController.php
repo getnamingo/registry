@@ -1259,7 +1259,29 @@ class ApplicationsController extends Controller
             return $response->withHeader('Location', '/application/update/'.$applicationId)->withStatus(302);
         }
     }
-    
+
+    private function canModifyApplication($db, int $id): bool
+    {
+        $owner = $db->selectValue('SELECT clid FROM application WHERE id = ?', [$id]);
+        if (!$owner) {
+            return false;
+        }
+        if ((int) ($_SESSION['auth_roles'] ?? -1) !== 0
+            && !$db->selectValue('SELECT 1 FROM registrar_users WHERE user_id = ? AND registrar_id = ?',
+                [$_SESSION['auth_user_id'], $owner])) {
+            return false;
+        }
+
+        // Match the update form's status restrictions, including for administrators.
+        $statuses = $db->select('SELECT status FROM application_status WHERE domain_id = ?', [$id]);
+        foreach ($statuses as $row) {
+            if (str_ends_with($row['status'], 'serverUpdateProhibited') || str_starts_with($row['status'], 'pendingTransfer')) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public function applicationDeleteHost(Request $request, Response $response)
     {
         if (!currentUserHasAnyRole([0, 4])) {
@@ -1268,12 +1290,14 @@ class ApplicationsController extends Controller
 
         $db = $this->container->get('db');
         $data = $request->getParsedBody();
-        $uri = $request->getUri()->getPath();
-
-        if ($data['nameserver']) {
-            $host_id = $db->selectValue('SELECT id FROM host WHERE name = ?',
-                    [ $data['nameserver'] ]);
-            $domain_id = $data['domain_id'];
+        $domain_id = filter_var($data['domain_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if (!$domain_id || !$this->canModifyApplication($db, $domain_id)) {
+            return new \Nyholm\Psr7\Response(403, ['Content-Type' => 'application/json'],
+                json_encode(['success' => false, 'error' => 'You are not allowed to modify this application.']));
+        }
+ 
+        if (!empty($data['nameserver'])) {
+            $host_id = $db->selectValue('SELECT id FROM host WHERE name = ?', [$data['nameserver']]);
             $applicationId = $db->selectValue('SELECT id FROM application WHERE id = ?',
                     [ $domain_id ]);
             $db->delete(

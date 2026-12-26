@@ -53,7 +53,7 @@ function processContactTransfer($conn, $db, $xml, $clid, $config, $trans) {
     }
 
     $identifier = strtoupper($contactID);
-    $stmt = $db->prepare("SELECT id, clid FROM contact WHERE identifier = :identifier LIMIT 1");
+    $stmt = $db->prepare("SELECT id, clid, reid FROM contact WHERE identifier = :identifier LIMIT 1");
     $stmt->execute([':identifier' => $identifier]);
     $result = $stmt->fetch(PDO::FETCH_ASSOC);
     $stmt->closeCursor();
@@ -159,7 +159,9 @@ function processContactTransfer($conn, $db, $xml, $clid, $config, $trans) {
         }
     } elseif ($op === 'cancel') {
         // Only the requesting or 'Gaining' Registrar can cancel
-        if ($clid === $registrar_id_contact) {
+        $applicantId = (int) $clid;
+        if ($applicantId <= 0 || $applicantId === (int) $registrar_id_contact
+            || $applicantId !== (int) ($result['reid'] ?? 0)) {
             sendEppError($conn, $db, 2201, 'Only the applicant can cancel', $clTRID, $trans);
             return;
         }
@@ -190,8 +192,13 @@ function processContactTransfer($conn, $db, $xml, $clid, $config, $trans) {
         $trstatus = $contactInfo['trstatus'] ?? '';
 
         if ($trstatus === 'pending') {
-            $stmt = $db->prepare("UPDATE contact SET trstatus = 'clientCancelled', acdate = CURRENT_TIMESTAMP(3) WHERE id = :contact_id");
-            $stmt->execute([':contact_id' => $contact_id]);
+            $stmt = $db->prepare("UPDATE contact SET trstatus = 'clientCancelled', acdate = CURRENT_TIMESTAMP(3)
+                WHERE id = ? AND reid = ? AND clid <> ? AND trstatus = 'pending'");
+            $stmt->execute([$contact_id, $applicantId, $applicantId]);
+            if ($stmt->rowCount() !== 1) {
+                sendEppError($conn, $db, 2301, 'Transfer is no longer pending for this applicant', $clTRID, $trans);
+                return;
+            }
 
             if ($stmt->errorCode() != 0) {
                 sendEppError($conn, $db, 2400, 'The transfer was not canceled successfully, something is wrong', $clTRID, $trans);
@@ -565,7 +572,7 @@ function processDomainTransfer($conn, $db, $xml, $clid, $config, $trans) {
         return;
     }
 
-    $stmt = $db->prepare("SELECT id,tldid,clid FROM domain WHERE name = :name LIMIT 1");
+    $stmt = $db->prepare("SELECT id,tldid,clid,reid FROM domain WHERE name = :name LIMIT 1");
     $stmt->bindParam(':name', $domainName, PDO::PARAM_STR);
     $stmt->execute();
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -922,8 +929,9 @@ function processDomainTransfer($conn, $db, $xml, $clid, $config, $trans) {
         }
     }
     elseif ($op === 'cancel') {
-
-        if ($clid === $registrar_id_domain) {
+        $applicantId = (int) $clid;
+        if ($applicantId <= 0 || $applicantId === (int) $registrar_id_domain
+            || $applicantId !== (int) ($row['reid'] ?? 0)) {
             sendEppError($conn, $db, 2201, 'Only the APPLICANT can cancel', $clTRID, $trans);
             return;
         }
@@ -951,14 +959,21 @@ function processDomainTransfer($conn, $db, $xml, $clid, $config, $trans) {
         $stmt->execute(['name' => $domainName]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         $stmt->closeCursor();
-        extract($row);
+        $trstatus = $row['trstatus'];
+        $reid = $applicantId;
 
         if ($trstatus === 'pending') {
             try {
                 $db->beginTransaction();
         
-                $stmt = $db->prepare("UPDATE domain SET trstatus = 'clientCancelled', acdate = CURRENT_TIMESTAMP(3) WHERE id = :domain_id");
-                $stmt->execute(['domain_id' => $domain_id]);
+                $stmt = $db->prepare("UPDATE domain SET trstatus = 'clientCancelled', acdate = CURRENT_TIMESTAMP(3)
+                    WHERE id = ? AND reid = ? AND clid <> ? AND trstatus = 'pending'");
+                $stmt->execute([$domain_id, $applicantId, $applicantId]);
+                if ($stmt->rowCount() !== 1) {
+                    $db->rollBack();
+                    sendEppError($conn, $db, 2301, 'Transfer is no longer pending for this applicant', $clTRID, $trans);
+                    return;
+                }
 
                 $stmt_log = $db->prepare("INSERT INTO error_log (channel, level, level_name, message, context, extra) VALUES (?, ?, ?, ?, ?, ?)");
                 $stmt_log->execute([

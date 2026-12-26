@@ -330,15 +330,6 @@ $csrfMiddleware = function ($request, $handler) use ($container) {
     if ($path && $path === '/webauthn/login/verify') {
         return $handler->handle($request);
     }
-    if ($path && $path === '/domain/deletehost') {
-        return $handler->handle($request);
-    }
-    if ($path && $path === '/domain/deletesecdns') {
-        return $handler->handle($request);
-    }
-    if ($path && $path === '/application/deletehost') {
-        return $handler->handle($request);
-    }
     if ($path && $path === '/clear-cache') {
         return $handler->handle($request);
     }

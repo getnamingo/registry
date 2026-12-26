@@ -1903,7 +1903,29 @@ class DomainsController extends Controller
             return $response->withHeader('Location', '/domain/update/'.$domainName)->withStatus(302);
         }
     }
-    
+
+    private function canModifyDomain($db, int $id): bool
+    {
+        $owner = $db->selectValue('SELECT clid FROM domain WHERE id = ?', [$id]);
+        if (!$owner) {
+            return false;
+        }
+        if ((int) ($_SESSION['auth_roles'] ?? -1) !== 0
+            && !$db->selectValue('SELECT 1 FROM registrar_users WHERE user_id = ? AND registrar_id = ?',
+                [$_SESSION['auth_user_id'], $owner])) {
+            return false;
+        }
+
+        // Match the update form's status restrictions, including for administrators.
+        $statuses = $db->select('SELECT status FROM domain_status WHERE domain_id = ?', [$id]);
+        foreach ($statuses as $row) {
+            if (str_ends_with($row['status'], 'serverUpdateProhibited') || str_starts_with($row['status'], 'pendingTransfer')) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public function domainDeleteHost(Request $request, Response $response)
     {
         if (!currentUserHasAnyRole([0, 4])) {
@@ -1912,12 +1934,14 @@ class DomainsController extends Controller
 
         $db = $this->container->get('db');
         $data = $request->getParsedBody();
-        $uri = $request->getUri()->getPath();
-
-        if ($data['nameserver']) {
-            $host_id = $db->selectValue('SELECT id FROM host WHERE name = ?',
-                    [ $data['nameserver'] ]);
-            $domain_id = $data['domain_id'];
+        $domain_id = filter_var($data['domain_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if (!$domain_id || !$this->canModifyDomain($db, $domain_id)) {
+            return new \Nyholm\Psr7\Response(403, ['Content-Type' => 'application/json'],
+                json_encode(['success' => false, 'error' => 'You are not allowed to modify this domain.']));
+        }
+ 
+        if (!empty($data['nameserver'])) {
+            $host_id = $db->selectValue('SELECT id FROM host WHERE name = ?', [$data['nameserver']]);
             $domainName = $db->selectValue('SELECT name FROM domain WHERE id = ?',
                     [ $domain_id ]);
             $db->delete(
@@ -1964,12 +1988,14 @@ class DomainsController extends Controller
 
         $db = $this->container->get('db');
         $data = $request->getParsedBody();
-        $uri = $request->getUri()->getPath();
+        $domain_id = filter_var($data['domain_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if (!$domain_id || !$this->canModifyDomain($db, $domain_id)) {
+            return new \Nyholm\Psr7\Response(403, ['Content-Type' => 'application/json'],
+                json_encode(['success' => false, 'error' => 'You are not allowed to modify this domain.']));
+        }
 
-        if ($data['record']) {
-            $record = filter_var($data['record'], FILTER_SANITIZE_NUMBER_INT);
-            $domain_id = filter_var($data['domain_id'], FILTER_SANITIZE_NUMBER_INT);
-            
+        $record = filter_var($data['record'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($record) {
             $domainName = $db->selectValue('SELECT name FROM domain WHERE id = ?',
                     [ $domain_id ]);
             $db->delete(
@@ -2620,6 +2646,37 @@ class DomainsController extends Controller
             }
         
         //}
+    }
+
+    public function transferData(Request $request, Response $response)
+    {
+        $db = $this->container->get('db');
+        $sql = 'SELECT name, trstatus, reid, acid, redate, acdate FROM domain WHERE trstatus IS NOT NULL';
+        $params = [];
+        if (($_SESSION['auth_roles'] ?? null) !== 0) {
+            $registrarId = filter_var($_SESSION['auth_registrar_id'] ?? null, FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]);
+            $userId = filter_var($_SESSION['auth_user_id'] ?? null, FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]);
+            if (!$registrarId || !$userId) {
+                return $response->withStatus(403);
+            }
+            $sql .= ' AND (reid = ? OR acid = ?)
+                      AND EXISTS (SELECT 1 FROM registrar_users WHERE user_id = ? AND registrar_id = ?)';
+            $params = [$registrarId, $registrarId, $userId, $registrarId];
+        }
+
+        $records = $db->select($sql, $params);
+        foreach ($records as &$record) {
+            $record['name_o'] = $record['name'];
+            if (stripos($record['name'], 'xn--') === 0) {
+                $record['name'] = idn_to_utf8($record['name'], 0, INTL_IDNA_VARIANT_UTS46) ?: $record['name_o'];
+            }
+        }
+        unset($record);
+
+        $response->getBody()->write(json_encode(['records' => $records], JSON_THROW_ON_ERROR));
+        return $response->withHeader('Content-Type', 'application/json')->withHeader('Cache-Control', 'no-store');
     }
 
     public function listTransfers(Request $request, Response $response)
@@ -3505,118 +3562,83 @@ class DomainsController extends Controller
     
     public function cancelTransfer(Request $request, Response $response, $args)
     {
-        if (!currentUserHasAnyRole([0, 4])) {
-            return $response->withHeader('Location', '/domains')->withStatus(302);
+        $redirect = $response->withHeader('Location', '/transfers')->withStatus(302);
+        $flash = $this->container->get('flash');
+        $db = $this->container->get('db');
+        $domainName = strtolower(trim($args));
+        if (!preg_match('/^([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]*[a-z0-9])?$/', $domainName)) {
+            $flash->addMessage('error', 'Invalid domain name format');
+            return $redirect;
         }
 
-        //if ($request->getMethod() === 'POST') {
-            $data = $request->getParsedBody();
-            $db = $this->container->get('db');
+        // Cancellation is an applicant action. Operators have no implicit applicant identity.
+        $clid = filter_var($_SESSION['auth_registrar_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if (!currentUserHasAnyRole([4]) || !$clid || !$db->selectValue(
+            'SELECT 1 FROM registrar_users WHERE user_id = ? AND registrar_id = ?',
+            [$_SESSION['auth_user_id'], $clid]
+        )) {
+            $flash->addMessage('error', 'Only the APPLICANT can cancel');
+            return $redirect;
+        }
 
-            if ($args) {
-                $args = strtolower(trim($args));
-
-                if (!preg_match('/^([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]*[a-z0-9])?$/', $args)) {
-                    $this->container->get('flash')->addMessage('error', 'Invalid domain name format');
-                    return $response->withHeader('Location', '/domains')->withStatus(302);
-                }
-                
-                $domainName = $args ?? null;
+        $db->beginTransaction();
+        try {
+            $domain = $db->selectRow(
+                'SELECT id, clid, reid, trstatus FROM domain WHERE name = ? LIMIT 1 FOR UPDATE',
+                [$domainName]
+            );
+            if (!$domain || (int) $domain['reid'] !== $clid || (int) $domain['clid'] === $clid) {
+                $db->rollBack();
+                $flash->addMessage('error', 'Only the APPLICANT can cancel');
+                return $redirect;
             }
 
-            if (!$domainName) {
-                $this->container->get('flash')->addMessage('error', 'Please provide the domain name');
-                return $response->withHeader('Location', '/transfers')->withStatus(302);
+            if ($domain['trstatus'] !== 'pending') {
+                $db->rollBack();
+                $flash->addMessage('error', 'The domain is NOT pending transfer');
+                return $redirect;
             }
-            
-            $domain = $db->selectRow('SELECT id, tldid, clid FROM domain WHERE name = ? LIMIT 1',
-            [ $domainName ]);
-            
+
             $domain_id = $domain['id'];
-            $tldid = $domain['tldid'];
-            $registrar_id_domain = $domain['clid'];
-            
-            $result = $db->selectRow('SELECT registrar_id FROM registrar_users WHERE user_id = ?', [$_SESSION['auth_user_id']]);
-            
-            if ($_SESSION["auth_roles"] != 0) {
-                $clid = $result['registrar_id'];
-            } else {
-                $clid = $db->selectValue('SELECT clid FROM domain WHERE name = ?', [$domainName]);
+            $db->update('domain', ['trstatus' => 'clientCancelled'], ['id' => $domain_id]);
+            $db->delete('domain_status', ['domain_id' => $domain_id, 'status' => 'pendingTransfer']);
+            if (!$db->selectValue('SELECT 1 FROM domain_status WHERE domain_id = ? LIMIT 1', [$domain_id])) {
+                $db->insert('domain_status', ['domain_id' => $domain_id, 'status' => 'ok']);
             }
 
-            if ($clid === $registrar_id_domain) {
-                $this->container->get('flash')->addMessage('error', 'Only the APPLICANT can cancel');
-                return $response->withHeader('Location', '/transfers')->withStatus(302);
-            }
-         
-            $domain = $db->selectRow('SELECT id, trstatus FROM domain WHERE name = ? LIMIT 1',
-            [ $domainName ]);
-
-            $trstatus = $domain['trstatus'];
-            
-            if ($trstatus === 'pending') {
-                $db->update('domain', [
-                    'trstatus' => 'clientCancelled'
-                ],
+            $db->exec(
+                'INSERT INTO error_log (channel, level, level_name, message, context, extra) VALUES (?, ?, ?, ?, ?, ?)',
                 [
-                    'name' => $domainName
-                ]
-                );
-
-                $existingStatus = $db->selectValue(
-                    'SELECT status FROM domain_status WHERE domain_id = ? AND status = ? LIMIT 1',
-                    [$domain_id, 'pendingTransfer']
-                );
-
-                if ($existingStatus === 'pendingTransfer') {
-                    $db->delete(
-                        'domain_status',
-                        [
-                            'domain_id' => $domain_id,
-                            'status' => 'pendingTransfer'
-                        ]
-                    );
-                }
-
-                $db->insert(
-                    'domain_status',
-                    [
+                    'manual_transfer',
+                    250, // NOTICE level
+                    'NOTICE',
+                    "Manual domain transfer canceled: $domainName (Applicant: $clid)",
+                    json_encode([
                         'domain_id' => $domain_id,
-                        'status' => 'ok'
-                    ]
-                );
-
-                $db->exec(
-                    'INSERT INTO error_log (channel, level, level_name, message, context, extra) VALUES (?, ?, ?, ?, ?, ?)',
-                    [
-                        'manual_transfer',
-                        250, // NOTICE level
-                        'NOTICE',
-                        "Manual domain transfer canceled: $domainName (Applicant: $clid)",
-                        json_encode([
-                            'domain_id' => $domain_id,
-                            'applicant' => $clid,
-                            'status' => 'clientCancelled',
-                            'performed_by' => $clid
-                        ]),
-                        json_encode([
-                            'received_on' => date('Y-m-d H:i:s'),
-                            'read_on' => null,
-                            'is_read' => false,
-                            'message_type' => 'manual_transfer_cancellation'
-                        ])
-                    ]
-                );
-
-                $this->container->get('flash')->addMessage('success', 'Transfer for ' . $domainName . ' has been cancelled successfully');
-                return $response->withHeader('Location', '/transfers')->withStatus(302);
-            } else {
-                $this->container->get('flash')->addMessage('error', 'The domain is NOT pending transfer');
-                return $response->withHeader('Location', '/transfers')->withStatus(302);
+                        'applicant' => $clid,
+                        'status' => 'clientCancelled',
+                        'performed_by' => $clid
+                    ]),
+                    json_encode([
+                        'received_on' => date('Y-m-d H:i:s'),
+                        'read_on' => null,
+                        'is_read' => false,
+                        'message_type' => 'manual_transfer_cancellation'
+                    ])
+                ]
+            );
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->isTransactionActive()) {
+                $db->rollBack();
             }
-        //}
+            throw $e;
+        }
+
+        $flash->addMessage('success', 'Transfer for ' . $domainName . ' has been cancelled successfully');
+        return $redirect;
     }
-    
+
     public function restoreDomain(Request $request, Response $response, $args)
     {
         if (!currentUserHasAnyRole([0, 4])) {

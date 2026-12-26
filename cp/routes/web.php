@@ -104,10 +104,11 @@ $app->group('', function ($route) {
     $route->map(['GET', 'POST'], '/application/delete/{application}', ApplicationsController::class . ':deleteApplication')->setName('deleteApplication');
 
     $route->get('/transfers', DomainsController::class . ':listTransfers')->setName('listTransfers');
+    $route->get('/transfers/data', DomainsController::class . ':transferData')->setName('transferData');
     $route->map(['GET', 'POST'], '/transfer/request', DomainsController::class . ':requestTransfer')->setName('requestTransfer');
-    $route->map(['GET', 'POST'], '/transfer/approve/{domain}', DomainsController::class . ':approveTransfer')->setName('approveTransfer');
-    $route->map(['GET', 'POST'], '/transfer/reject/{domain}', DomainsController::class . ':rejectTransfer')->setName('rejectTransfer');
-    $route->map(['GET', 'POST'], '/transfer/cancel/{domain}', DomainsController::class . ':cancelTransfer')->setName('cancelTransfer');
+    $route->post('/transfer/approve/{domain}', DomainsController::class . ':approveTransfer')->setName('approveTransfer');
+    $route->post('/transfer/reject/{domain}', DomainsController::class . ':rejectTransfer')->setName('rejectTransfer');
+    $route->post('/transfer/cancel/{domain}', DomainsController::class . ':cancelTransfer')->setName('cancelTransfer');
 
     $route->get('/contacts', ContactsController::class .':listContacts')->setName('listContacts');
     $route->map(['GET', 'POST'], '/contact/create', ContactsController::class . ':createContact')->setName('createContact');
@@ -380,6 +381,21 @@ $app->any('/api[/{params:.*}]', function (
         $db_address = $db['pgsql']['host'];
         $db_port = $db['pgsql']['port'];
     }
+    // Only explicitly listed tables are readable by non-admins.
+    $scopes = [
+        'contact' => ['clid', 'auth_registrar_id'],
+        'domain' => ['clid', 'auth_registrar_id'],
+        'application' => ['clid', 'auth_registrar_id'],
+        'host' => ['clid', 'auth_registrar_id'],
+        'poll' => ['registrar_id', 'auth_registrar_id'],
+        'invoices' => ['registrar_id', 'auth_registrar_id'],
+        'registrar' => ['id', 'auth_registrar_id'],
+        'payment_history' => ['registrar_id', 'auth_registrar_id'],
+        'statement' => ['registrar_id', 'auth_registrar_id'],
+        'support_tickets' => ['user_id', 'auth_user_id'],
+        'users_audit' => ['user_id', 'auth_user_id'],
+        'ticket_categories' => [], // Shared lookup for the support grid.
+    ];
     $config = new Config([
         'driver' => config('default'),
         'username' => $db_username,
@@ -388,15 +404,27 @@ $app->any('/api[/{params:.*}]', function (
         'address' => $db_address,
         'port' => $db_port ?? null,
         'basePath' => '/api',
+        'controllers' => 'records',
         'middlewares' => 'customization,dbAuth,authorization,sanitation,multiTenancy',
-        'authorization.tableHandler' => function ($operation, $tableName) {
-        $restrictedTables = ['contact_authInfo', 'contact_authinfo', 'contact_postalInfo', 'contact_postalinfo', 'domain_authInfo', 'domain_authinfo', 'secdns', 'maintenance', 'registrar_onboarding'];
+        'authorization.tableHandler' => function ($operation, $tableName) use ($scopes) {
+            $restrictedTables = ['contact_authInfo', 'contact_authinfo', 'contact_postalInfo', 'contact_postalinfo', 'domain_authInfo', 'domain_authinfo', 'secdns', 'maintenance', 'registrar_onboarding'];
             // Maintenance writes must also create immutable EPP poll notifications.
             // Prevent generic CRUD from bypassing the MaintenanceController.
             if ($tableName === 'poll' && !in_array($operation, ['list', 'read'], true)) {
                 return false;
             }
-            return !in_array($tableName, $restrictedTables, true);
+            if (in_array($tableName, $restrictedTables, true)) {
+                return false;
+            }
+            if (($_SESSION['auth_roles'] ?? null) === 0) {
+                return true;
+            }
+            if (!in_array($operation, ['list', 'read'], true) || !isset($scopes[$tableName])) {
+                return false;
+            }
+            $scope = $scopes[$tableName];
+            return $scope === [] || filter_var($_SESSION[$scope[1]] ?? null, FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]) !== false;
         },
         'authorization.columnHandler' => function ($operation, $tableName, $columnName) {
             if ($tableName === 'support_tickets' && $columnName === 'assigned_to'
@@ -468,41 +496,22 @@ $app->any('/api[/{params:.*}]', function (
         'dbAuth.passwordColumn' => 'password',
         'dbAuth.returnedColumns' => 'email,roles_mask',
         'dbAuth.registerUser' => false,
-        'multiTenancy.handler' => function ($operation, $tableName) {   
-            if (isset($_SESSION['auth_roles']) && $_SESSION['auth_roles'] === 0) {
+        'multiTenancy.handler' => function ($operation, $tableName) use ($scopes) {
+            if (($_SESSION['auth_roles'] ?? null) === 0) {
                 return [];
             }
-            $registrarId = $_SESSION['auth_registrar_id'];
-
-            $columnMap = [
-                'contact' => 'clid',
-                'domain' => 'clid',
-                'application' => 'clid',
-                'host' => 'clid',
-                'poll' => 'registrar_id',
-                'invoices' => 'registrar_id',
-                'registrar' => 'id',
-                'payment_history' => 'registrar_id',
-                'statement' => 'registrar_id',
-                'support_tickets' => 'user_id', // Continues to use user_id
-                'users_audit' => 'user_id', // Continues to use user_id
-            ];
-
-            // Check if the special filter condition for the domain table is met
-            $isSpecialDomainRequest = $tableName === 'domain' && isset($_GET['filter']) && $_GET['filter'] === 'trstatus,nis';
-
-            if (array_key_exists($tableName, $columnMap)) {
-                // If it's a special domain request, bypass the usual filtering
-                if ($isSpecialDomainRequest) {
-                    return [];
-                }
-
-                // Use registrarId for tables where 'registrar_id' is the filter
-                // For 'support_tickets' and 'users_audit', use userId
-                return [$columnMap[$tableName] => (in_array($tableName, ['support_tickets', 'users_audit']) ? $_SESSION['auth_user_id'] : $registrarId)];
+            $scope = $scopes[$tableName] ?? throw new \LogicException('Unmapped API table');
+            if ($scope === []) {
+                return [];
             }
 
-            return ['1' => '0'];
+            [$column, $sessionKey] = $scope;
+            $id = filter_var($_SESSION[$sessionKey] ?? null, FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]);
+            if ($id === false) {
+                throw new \LogicException('Missing API owner');
+            }
+            return [$column => $id];
         },
     ]);
     $api = new Api($config);
@@ -527,6 +536,10 @@ $app->any('/log-api[/{params:.*}]', function (
         $db_address = $db['pgsql']['host'];
         $db_port = $db['pgsql']['port'];
     }
+    // Only explicitly listed tables are readable by non-admins.
+    $scopes = [
+        'transaction_identifier' => ['registrar_id', 'auth_registrar_id'],
+    ];
     $config = new Config([
         'driver' => config('default'),
         'username' => $db_username,
@@ -535,7 +548,19 @@ $app->any('/log-api[/{params:.*}]', function (
         'address' => $db_address,
         'port' => $db_port ?? null,
         'basePath' => '/log-api',
-        'middlewares' => 'customization,dbAuth,multiTenancy',
+        'controllers' => 'records',
+        'middlewares' => 'customization,dbAuth,authorization,multiTenancy',
+        'authorization.tableHandler' => function ($operation, $tableName) use ($scopes) {
+            if (($_SESSION['auth_roles'] ?? null) === 0) {
+                return true;
+            }
+            if (!in_array($operation, ['list', 'read'], true) || !isset($scopes[$tableName])) {
+                return false;
+            }
+            $scope = $scopes[$tableName];
+            return $scope === [] || filter_var($_SESSION[$scope[1]] ?? null, FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]) !== false;
+        },
         'customization.beforeHandler' => function ($operation, $tableName, $request, $environment) {
             if (!isset($_SESSION['auth_logged_in']) || $_SESSION['auth_logged_in'] !== true) {
                 header('HTTP/1.1 401 Unauthorized');
@@ -550,20 +575,22 @@ $app->any('/log-api[/{params:.*}]', function (
         'dbAuth.passwordColumn' => 'password',
         'dbAuth.returnedColumns' => 'email,roles_mask',
         'dbAuth.registerUser' => false,
-        'multiTenancy.handler' => function ($operation, $tableName) {    
-            if (isset($_SESSION['auth_roles']) && $_SESSION['auth_roles'] === 0) {
+        'multiTenancy.handler' => function ($operation, $tableName) use ($scopes) {
+            if (($_SESSION['auth_roles'] ?? null) === 0) {
                 return [];
             }
-            $registrarId = $_SESSION['auth_registrar_id'];
-            $columnMap = [
-                'transaction_identifier' => 'registrar_id',
-            ];
-
-            if (array_key_exists($tableName, $columnMap)) {
-                return [$columnMap[$tableName] => $registrarId];
+            $scope = $scopes[$tableName] ?? throw new \LogicException('Unmapped API table');
+            if ($scope === []) {
+                return [];
             }
 
-            return ['1' => '0'];
+            [$column, $sessionKey] = $scope;
+            $id = filter_var($_SESSION[$sessionKey] ?? null, FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]);
+            if ($id === false) {
+                throw new \LogicException('Missing API owner');
+            }
+            return [$column => $id];
         },
     ]);
     $api = new Api($config);
