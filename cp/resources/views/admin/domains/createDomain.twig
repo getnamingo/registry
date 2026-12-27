@@ -1233,7 +1233,7 @@ document.addEventListener("DOMContentLoaded", function() {
         clearTimeout(priceTimeout);
         priceTimeout = setTimeout(updatePrice, 500);
     });
-    registrarDropdown.addEventListener('change', updatePrice);
+    registrarDropdown?.addEventListener('change', updatePrice);
 });
 </script>
 {% endblock %}

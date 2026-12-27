@@ -2666,7 +2666,7 @@ class DomainsController extends Controller
             $params = [$registrarId, $registrarId, $userId, $registrarId];
         }
 
-        $records = $db->select($sql, $params);
+        $records = $db->select($sql, $params) ?? [];
         foreach ($records as &$record) {
             $record['name_o'] = $record['name'];
             if (stripos($record['name'], 'xn--') === 0) {
@@ -2675,7 +2675,7 @@ class DomainsController extends Controller
         }
         unset($record);
 
-        $response->getBody()->write(json_encode(['records' => $records], JSON_THROW_ON_ERROR));
+        $response->getBody()->write(json_encode(['records' => array_values($records)], JSON_THROW_ON_ERROR));
         return $response->withHeader('Content-Type', 'application/json')->withHeader('Cache-Control', 'no-store');
     }
 
