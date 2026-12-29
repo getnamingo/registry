@@ -1666,15 +1666,13 @@ class DomainsController extends Controller
                 if ($_SESSION["auth_roles"] != 0) {
                     $clientStatuses = $data['clientStatuses'] ?? [];
                     
-                    $db->delete(
-                        'domain_status',
-                        [
-                            'domain_id' => $domain_id
-                        ]
+                    $db->exec(
+                        "DELETE FROM domain_status WHERE domain_id = ? AND (status LIKE 'client%' OR status = 'ok')",
+                        [$domain_id]
                     );
-                    
+
                     foreach ($clientStatuses as $status => $value) {                            
-                        if ($value === 'on') {
+                        if ($value === 'on' && str_starts_with($status, 'client')) {
                             // Insert or update the status in the database
                             $db->exec(
                                 envi('DB_DRIVER') === 'pgsql'
@@ -2408,9 +2406,11 @@ class DomainsController extends Controller
                     [ $domain_id ]
                 ) ?? [];
 
+                $isImmediateDeletion = $rgpstatus === 'addPeriod' && new \DateTime() < (new \DateTime($crdate))->modify('+5 days');
                 foreach ($results as $row) {
                     $status = $row['status'];
-                    if (preg_match('/.*(UpdateProhibited|DeleteProhibited)$/', $status) || preg_match('/^pending/', $status)) {
+                    if (preg_match('/(UpdateProhibited|DeleteProhibited)$|^pending/', $status)
+                        || ($isImmediateDeletion && str_starts_with($status, 'server'))) {
                         $this->container->get('flash')->addMessage('error', 'It has a status that does not allow deletion, first change the status');
                         return $response->withHeader('Location', '/domains')->withStatus(302);
                     }
@@ -2418,11 +2418,9 @@ class DomainsController extends Controller
 
                 $grace_period = 30;
                 
-                $db->delete(
-                    'domain_status',
-                    [
-                        'domain_id' => $domain_id
-                    ]
+                $db->exec(
+                    "DELETE FROM domain_status WHERE domain_id = ? AND status NOT LIKE 'server%'",
+                    [$domain_id]
                 );
 
                 $deleteTime = (new \DateTime("+$grace_period days"))->format('Y-m-d H:i:s.v');
@@ -2439,12 +2437,9 @@ class DomainsController extends Controller
                     ]
                 );
 
-                $isImmediateDeletion = false;
                 if ($rgpstatus) {
                     if ($rgpstatus === 'addPeriod') {
-                        $graceEnd = (new \DateTime($crdate))->modify('+5 days');
-                        $addPeriod_id = new \DateTime() < $graceEnd ? $domain_id : false;
-                        if ($addPeriod_id) {
+                        if ($isImmediateDeletion) {
                             $currency = $db->selectValue('SELECT currency FROM registrar WHERE id = ?', [$clid]);
                             $returnValue = getDomainPrice($db, $domainName, $tld_id, $addPeriod, 'create', $clid, $currency);
                             $price = $returnValue['price'];
@@ -2546,8 +2541,6 @@ class DomainsController extends Controller
                                 $db->exec(
                                     'UPDATE statistics SET deleted_domains = deleted_domains + 1 WHERE date = CURRENT_DATE'
                                 );
-                            
-                            $isImmediateDeletion = true;
                         }
                     } elseif ($rgpstatus === 'autoRenewPeriod') {
                         $graceEnd = (new \DateTime($renewedDate))->modify('+45 days');
@@ -3795,9 +3788,12 @@ class DomainsController extends Controller
                 $currency = $result['currency'];
 
                 $returnValue = getDomainPrice($db, $domainName, $tldid, 12, 'renew', $clid, $currency);
-                $renew_price = $returnValue['price'];
-
+                $renew_price = $returnValue['price'] ?? null;
                 $restore_price = getDomainRestorePrice($db, $tldid, $clid, $currency);
+                if (!isset($renew_price, $restore_price) || ($returnValue['type'] ?? 'not_found') === 'not_found') {
+                    $this->container->get('flash')->addMessage('error', 'Restore or renewal price is not configured');
+                    return $response->withHeader('Location', '/domains')->withStatus(302);
+                }
 
                 if (($registrar_balance + $creditLimit) < ($renew_price + $restore_price)) {
                     $this->container->get('flash')->addMessage('error', 'There is no money on the account for restore and renew');
