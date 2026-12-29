@@ -1156,14 +1156,13 @@ function getDomainRestorePrice($pdo, $tld_id, $registrar_id = null, $currency = 
          FROM domain_restore_price 
          WHERE tldid = ? 
          AND (registrar_id = ? OR registrar_id IS NULL) 
-         ORDER BY registrar_id DESC 
+         ORDER BY (registrar_id IS NULL)
          LIMIT 1",
         [$tld_id, $registrar_id]
     );
 
-    // If no restore price is found, return 0.00
-    if (is_null($restorePrice) || $restorePrice === false) {
-        return '0.00';
+    if ($restorePrice === null || $restorePrice === false) {
+        return null;
     }
 
     // Convert to Money object for precision

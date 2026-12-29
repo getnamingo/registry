@@ -188,7 +188,7 @@ class DomainLifecycleManager {
             }
 
             if (($registrar['accountBalance'] + $registrar['creditLimit']) < $price) {
-                $this->dbh->prepare('DELETE FROM domain_status WHERE domain_id = ?')->execute([$domain_id]);
+                $this->dbh->prepare("DELETE FROM domain_status WHERE domain_id = ? AND status NOT LIKE 'server%'")->execute([$domain_id]);
                 $deleteTime = (new DateTime($domain['exdate']))
                     ->modify('+' . (int)$this->config['gracePeriodDays'] . ' days')
                     ->format('Y-m-d H:i:s.v');
@@ -235,7 +235,7 @@ class DomainLifecycleManager {
     private function moveToRedemptionPeriod($domain_id, $exdate) {
         $this->dbh->beginTransaction();
         try {
-            $this->dbh->prepare("DELETE FROM domain_status WHERE domain_id = ?")->execute([$domain_id]);
+            $this->dbh->prepare("DELETE FROM domain_status WHERE domain_id = ? AND status NOT LIKE 'server%'")->execute([$domain_id]);
             $deleteTime = (new DateTime($exdate))->modify('+' . (int) $this->config['gracePeriodDays'] . ' days')->format('Y-m-d H:i:s.v');
             $this->dbh->prepare("UPDATE domain SET rgpstatus = 'redemptionPeriod', delTime = ? WHERE id = ?")->execute([$deleteTime, $domain_id]);
             $this->dbh->prepare("INSERT INTO domain_status (domain_id, status) VALUES(?, 'pendingDelete')")->execute([$domain_id]);

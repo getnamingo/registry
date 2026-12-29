@@ -304,19 +304,6 @@ function processDomainDelete($conn, $db, $xml, $clid, $database_type, $trans) {
         return;
     }
 
-    if (!isset($launch_delete)) {
-        $stmt = $db->prepare("SELECT status FROM domain_status WHERE domain_id = :domain_id");
-        $stmt->execute([':domain_id' => $domain_id]);
-        while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
-            $status = $row['status'];
-            if (preg_match('/.*(UpdateProhibited|DeleteProhibited)$/', $status) || preg_match('/^pending/', $status)) {
-                sendEppError($conn, $db, 2304, 'The domain name has a status that does not allow deletion', $clTRID, $trans);
-                return;
-            }
-        }
-        $stmt->closeCursor();
-    }
-    
     if (isset($launch_delete)) {
         $phaseType = (string) $launch_delete->children('urn:ietf:params:xml:ns:launch-1.0')->phase;
         $applicationID = (string) $launch_delete->children('urn:ietf:params:xml:ns:launch-1.0')->applicationID;
@@ -377,7 +364,27 @@ function processDomainDelete($conn, $db, $xml, $clid, $database_type, $trans) {
         try {
             $db->beginTransaction();
 
-            $stmt = $db->prepare("DELETE FROM domain_status WHERE domain_id = ?");
+            $stmt = $db->prepare("SELECT rgpstatus FROM domain WHERE id = ? AND clid = ? FOR UPDATE");
+            $stmt->execute([$domain_id, $clid]);
+            if ($stmt->fetchColumn() !== $rgpstatus) {
+                $db->rollBack();
+                sendEppError($conn, $db, 2304, 'Domain state changed before deletion', $clTRID, $trans);
+                return;
+            }
+
+            $isImmediateDeletion = $rgpstatus === 'addPeriod' && new DateTime() < (new DateTime($crdate))->modify('+5 days');
+            $stmt = $db->prepare("SELECT status FROM domain_status WHERE domain_id = ? FOR UPDATE");
+            $stmt->execute([$domain_id]);
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $status) {
+                if (preg_match('/(UpdateProhibited|DeleteProhibited)$|^pending/', $status)
+                    || ($isImmediateDeletion && str_starts_with($status, 'server'))) {
+                    $db->rollBack();
+                    sendEppError($conn, $db, 2304, 'The domain name has a status that does not allow deletion', $clTRID, $trans);
+                    return;
+                }
+            }
+
+            $stmt = $db->prepare("DELETE FROM domain_status WHERE domain_id = ? AND status NOT LIKE 'server%'");
             $stmt->execute([$domain_id]);
 
             $deleteTime = (new DateTime("+$grace_period days"))->format('Y-m-d H:i:s.v');
@@ -389,10 +396,7 @@ function processDomainDelete($conn, $db, $xml, $clid, $database_type, $trans) {
 
             if ($rgpstatus) {
                 if ($rgpstatus === 'addPeriod') {
-                    $graceEnd = (new DateTime($crdate))->modify('+5 days');
-                    $addPeriod_id = new DateTime() < $graceEnd ? $domain_id : false;
-
-                    if ($addPeriod_id) {
+                    if ($isImmediateDeletion) {
                         $returnValue = getDomainPrice($db, $domainName, $tldid, $addPeriod, 'create', $clid, $currency);
                         $price = $returnValue['price'];
                 

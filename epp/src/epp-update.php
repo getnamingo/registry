@@ -2208,7 +2208,7 @@ function processDomainUpdate($conn, $db, $xml, $clid, $database_type, $trans, in
                     $account['currency']
                 );
 
-                if (!isset($renew_price) || !isset($restore_price)) {
+                if (!isset($renew_price, $restore_price) || ($returnValue['type'] ?? 'not_found') === 'not_found') {
                     $db->rollBack();
                     sendEppError($conn, $db, 2400, 'Restore or renewal price is not configured', $clTRID, $trans);
                     return;
