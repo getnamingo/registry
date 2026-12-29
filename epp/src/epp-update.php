@@ -797,7 +797,7 @@ function processContactUpdate($conn, $db, $xml, $clid, $database_type, $trans) {
     sendEppResponse($conn, $xml);
 }
 
-function processHostUpdate($conn, $db, $xml, $clid, $database_type, $trans) {
+function processHostUpdate($conn, $db, $xml, $clid, $database_type, $trans, bool $protectSubordinateHosts = false) {
     $name = (string) $xml->command->update->children('urn:ietf:params:xml:ns:host-1.0')->update->name;
     $clTRID = (string) $xml->command->clTRID;
     
@@ -848,6 +848,11 @@ function processHostUpdate($conn, $db, $xml, $clid, $database_type, $trans) {
     $clid = getClid($db, $clid);
     if ($clid !== $registrarIdHost) {
         sendEppError($conn, $db, 2201, 'Not registrar for host', $clTRID, $trans);
+        return;
+    }
+
+    if ($protectSubordinateHosts && hasLockedHostParent($db, isset($chg_name) ? [$name, $chg_name] : [$name])) {
+        sendEppError($conn, $db, 2304, 'Host changes are prohibited by the parent domain', $clTRID, $trans);
         return;
     }
 
@@ -1190,7 +1195,7 @@ function processHostUpdate($conn, $db, $xml, $clid, $database_type, $trans) {
     sendEppResponse($conn, $xml);
 }
 
-function processDomainUpdate($conn, $db, $xml, $clid, $database_type, $trans, int $dnssecDigestType = 2) {
+function processDomainUpdate($conn, $db, $xml, $clid, $database_type, $trans, int $dnssecDigestType = 2, bool $protectSubordinateHosts = false) {
     $statementPeriodColumns = $database_type === 'pgsql' ? '"fromS","toS"' : 'fromS,toS';
     $domainName = (string) $xml->command->update->children('urn:ietf:params:xml:ns:domain-1.0')->update->name;
     $clTRID = (string) $xml->command->clTRID;
@@ -1664,6 +1669,14 @@ function processDomainUpdate($conn, $db, $xml, $clid, $database_type, $trans, in
                 return;
             }
         }
+    }
+
+    if ($protectSubordinateHosts && (
+        hasLockedHostParent($db, $xml->xpath('//domain:rem//domain:hostAttr/domain:hostName') ?: [])
+        || hasLockedHostParent($db, $xml->xpath('//domain:add//domain:hostAttr/domain:hostName') ?: [], newOnly: true)
+    )) {
+        sendEppError($conn, $db, 2304, 'Host changes are prohibited by the parent domain', $clTRID, $trans);
+        return;
     }
 
     if (isset($domainRem)) {

@@ -1321,6 +1321,34 @@ function isValidHostname($hostname) {
     return true;
 }
 
+function hasLockedHostParent($db, array $hostNames, bool $newOnly = false): bool
+{
+    if (!$hostNames || !filter_var(envi('PROTECT_SUBORDINATE_HOSTS', false), FILTER_VALIDATE_BOOLEAN)) {
+        return false;
+    }
+
+    $tlds = array_column($db->select('SELECT tld FROM domain_tld') ?? [], 'tld');
+    $sql = "SELECT 1 FROM domain d JOIN domain_status s ON s.domain_id = d.id
+            WHERE d.name = ? AND s.status = 'serverUpdateProhibited'";
+    if ($newOnly) {
+        // Referencing an existing nameserver does not change the host.
+        $sql .= " AND NOT EXISTS (SELECT 1 FROM host WHERE name = ?)";
+    }
+
+    foreach ($hostNames as $hostName) {
+        $name = (string)$hostName;
+        $parent = extractDomainFromHost($name, $tlds);
+        if ($parent === null || strtolower(rtrim($name, '.')) === $parent) {
+            continue;
+        }
+        $params = $newOnly ? [$parent, $name] : [$parent];
+        if ($db->selectValue($sql, $params)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 function extractDomainFromHost(string $hostname, array $tlds): ?string
 {
     $hostname = strtolower(trim($hostname, " .\t\n\r\0\x0B"));

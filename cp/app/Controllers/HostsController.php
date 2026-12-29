@@ -130,6 +130,11 @@ class HostsController extends Controller
                         }
                     }
                     
+                    if (hasLockedHostParent($db, [$hostName])) {
+                        $this->container->get('flash')->addMessage('error', 'Host changes are prohibited by the parent domain');
+                        return $response->withHeader('Location', '/host/create')->withStatus(302);
+                    }
+
                     $db->beginTransaction();
 
                     try {
@@ -529,6 +534,11 @@ class HostsController extends Controller
                 $clid = $db->selectValue('SELECT clid FROM host WHERE name = ?', [$hostName]);
             }
        
+            if (hasLockedHostParent($db, [$hostName])) {
+                $this->container->get('flash')->addMessage('error', 'Host changes are prohibited by the parent domain');
+                return $response->withHeader('Location', '/hosts')->withStatus(302);
+            }
+
             $ipv4 = $data['ipv4'] ?? null;
             $ipv6 = $data['ipv6'] ?? null;
 
@@ -676,6 +686,11 @@ class HostsController extends Controller
                     }
                 }
                 
+                if (hasLockedHostParent($db, [$args])) {
+                    $this->container->get('flash')->addMessage('error', 'Host changes are prohibited by the parent domain');
+                    return $response->withHeader('Location', '/hosts')->withStatus(302);
+                }
+
                 $is_linked = $db->selectRow('SELECT domain_id FROM domain_host_map WHERE host_id = ?',
                 [ $host_id ]);
                 

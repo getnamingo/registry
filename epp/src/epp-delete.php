@@ -122,7 +122,7 @@ function processContactDelete($conn, $db, $xml, $clid, $database_type, $trans) {
     sendEppResponse($conn, $xml);
 }
 
-function processHostDelete($conn, $db, $xml, $clid, $database_type, $trans) {
+function processHostDelete($conn, $db, $xml, $clid, $database_type, $trans, bool $protectSubordinateHosts = false) {
     $hostName = $xml->command->delete->children('urn:ietf:params:xml:ns:host-1.0')->delete->name;
     $clTRID = (string) $xml->command->clTRID;
 
@@ -156,6 +156,11 @@ function processHostDelete($conn, $db, $xml, $clid, $database_type, $trans) {
     $clid = getClid($db, $clid);
     if ($clid !== $registrar_id_host) {
         sendEppError($conn, $db, 2201, 'Host belongs to another registrar', $clTRID, $trans);
+        return;
+    }
+
+    if ($protectSubordinateHosts && hasLockedHostParent($db, [$hostName])) {
+        sendEppError($conn, $db, 2304, 'Host changes are prohibited by the parent domain', $clTRID, $trans);
         return;
     }
 

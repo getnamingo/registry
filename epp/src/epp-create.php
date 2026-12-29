@@ -456,7 +456,7 @@ function processContactCreate($conn, $db, $xml, $clid, $database_type, $trans) {
     sendEppResponse($conn, $xml);
 }
 
-function processHostCreate($conn, $db, $xml, $clid, $database_type, $trans) {
+function processHostCreate($conn, $db, $xml, $clid, $database_type, $trans, bool $protectSubordinateHosts = false) {
     $hostName = (string) $xml->command->create->children('urn:ietf:params:xml:ns:host-1.0')->create->name;
     $clTRID = (string) $xml->command->clTRID;
 
@@ -546,6 +546,11 @@ function processHostCreate($conn, $db, $xml, $clid, $database_type, $trans) {
         
         if ($clid != $clid_domain) {
             sendEppError($conn, $db, 2201, 'The domain name belongs to another registrar, you are not allowed to create hosts for it', $clTRID, $trans);
+            return;
+        }
+
+        if ($protectSubordinateHosts && hasLockedHostParent($db, [$hostName])) {
+            sendEppError($conn, $db, 2304, 'Host changes are prohibited by the parent domain', $clTRID, $trans);
             return;
         }
 
@@ -665,7 +670,7 @@ function processHostCreate($conn, $db, $xml, $clid, $database_type, $trans) {
 
 }
 
-function processDomainCreate($conn, $db, $xml, $clid, $database_type, $trans, $minimum_data, $ns_mode, int $dnssecDigestType = 2) {
+function processDomainCreate($conn, $db, $xml, $clid, $database_type, $trans, $minimum_data, $ns_mode, int $dnssecDigestType = 2, bool $protectSubordinateHosts = false) {
     $statementPeriodColumns = $database_type === 'pgsql' ? '"fromS","toS"' : 'fromS,toS';
     $domainName = $xml->command->create->children('urn:ietf:params:xml:ns:domain-1.0')->create->name;
     $clTRID = (string) $xml->command->clTRID;
@@ -1241,6 +1246,15 @@ function processDomainCreate($conn, $db, $xml, $clid, $database_type, $trans, $m
 
         if (count($hostAttr_list) > 13) {
             sendEppError($conn, $db, 2306, 'No more than 13 domain:hostAttr are allowed', $clTRID, $trans);
+            return;
+        }
+
+        if ($protectSubordinateHosts && $hostAttr_count > 0 && hasLockedHostParent(
+            $db,
+            array_map('strtoupper', $ns->xpath('//domain:hostAttr/domain:hostName') ?: []),
+            newOnly: true
+        )) {
+            sendEppError($conn, $db, 2304, 'Host changes are prohibited by the parent domain', $clTRID, $trans);
             return;
         }
 

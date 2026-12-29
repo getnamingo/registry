@@ -625,6 +625,11 @@ class DomainsController extends Controller
             });
             
             if (!empty($nameservers)) {
+                if (hasLockedHostParent($db, $nameservers, newOnly: true)) {
+                    $this->container->get('flash')->addMessage('error', 'Host changes are prohibited by the parent domain');
+                    return $response->withHeader('Location', '/domain/create')->withStatus(302);
+                }
+
                 if (count($nameservers) !== count(array_unique($nameservers))) {
                     $this->container->get('flash')->addMessage('error', 'Error creating domain: Duplicate nameservers detected. Please provide unique nameservers.');
                     return $response->withHeader('Location', '/domain/create')->withStatus(302);
@@ -1516,6 +1521,11 @@ class DomainsController extends Controller
             $contactBilling = $data['contactBilling'] ?? null;
             
             $nameservers = $data['nameserver'] ?? [];
+
+            if (hasLockedHostParent($db, $nameservers, newOnly: true)) {
+                $this->container->get('flash')->addMessage('error', 'Host changes are prohibited by the parent domain');
+                return $response->withHeader('Location', '/domain/update/'.$domainName)->withStatus(302);
+            }
 
             try {
                 $dnssecRecord = Dnssec::fromForm($data, $domainName);
