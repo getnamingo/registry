@@ -476,6 +476,11 @@ class ApplicationsController extends Controller
             });
             
             if (!empty($nameservers)) {
+                if (hasLockedHostParent($db, $nameservers, newOnly: true)) {
+                    $this->container->get('flash')->addMessage('error', 'Host changes are prohibited by the parent domain');
+                    return $response->withHeader('Location', '/application/create')->withStatus(302);
+                }
+
                 if (count($nameservers) !== count(array_unique($nameservers))) {
                     $this->container->get('flash')->addMessage('error', 'Error creating application: Duplicate nameservers detected. Please provide unique nameservers.');
                     return $response->withHeader('Location', '/application/create')->withStatus(302);
@@ -1120,6 +1125,11 @@ class ApplicationsController extends Controller
             }
   
             $nameservers = $data['nameserver'] ?? [];
+
+            if (hasLockedHostParent($db, $nameservers, newOnly: true)) {
+                $this->container->get('flash')->addMessage('error', 'Host changes are prohibited by the parent domain');
+                return $response->withHeader('Location', '/application/update/'.$applicationId)->withStatus(302);
+            }
 
             try {
                 $db->beginTransaction();

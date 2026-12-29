@@ -25,6 +25,7 @@ use Selective\XmlDSig\XmlSignatureVerifier;
 
 global $c;
 $c = require_once 'config.php';
+$c['protect_subordinate_hosts'] = filter_var($c['protect_subordinate_hosts'] ?? false, FILTER_VALIDATE_BOOLEAN);
 require_once 'src/EppWriter.php';
 require_once 'src/helpers.php';
 require_once 'src/allocation-token.php';
@@ -884,7 +885,7 @@ $server->on('Receive', function(Server $serv, int $fd, int $reactorId, string $d
                     $clid = (int) $data['registrar_id'];
                     $xmlString = $xmlData;
                     $trans = createTransaction($pdo, $clid, $clTRID, $xmlString);
-                    processDomainUpdate($conn, $pdo, $xml, $data['clid'], $c['db_type'], $trans, (int)($c['dnssec_keydata_digest_type'] ?? 2));
+                    processDomainUpdate($conn, $pdo, $xml, $data['clid'], $c['db_type'], $trans, (int)($c['dnssec_keydata_digest_type'] ?? 2), $c['protect_subordinate_hosts']);
                     return;
                 }
                     
@@ -900,7 +901,7 @@ $server->on('Receive', function(Server $serv, int $fd, int $reactorId, string $d
                     $clid = (int) $data['registrar_id'];
                     $xmlString = $xmlData;
                     $trans = createTransaction($pdo, $clid, $clTRID, $xmlString);
-                    processDomainCreate($conn, $pdo, $xml, $data['clid'], $c['db_type'], $trans, $c['minimum_data'], $c['ns_mode'] ?? null, (int)($c['dnssec_keydata_digest_type'] ?? 2));
+                    processDomainCreate($conn, $pdo, $xml, $data['clid'], $c['db_type'], $trans, $c['minimum_data'], $c['ns_mode'] ?? null, (int)($c['dnssec_keydata_digest_type'] ?? 2), $c['protect_subordinate_hosts']);
                     return;
                 }
                     
@@ -964,7 +965,7 @@ $server->on('Receive', function(Server $serv, int $fd, int $reactorId, string $d
                     $clid = (int) $data['registrar_id'];
                     $xmlString = $xmlData;
                     $trans = createTransaction($pdo, $clid, $clTRID, $xmlString);
-                    processHostCreate($conn, $pdo, $xml, $data['clid'], $c['db_type'], $trans);
+                    processHostCreate($conn, $pdo, $xml, $data['clid'], $c['db_type'], $trans, $c['protect_subordinate_hosts']);
                     return;
                 }
                     
@@ -996,7 +997,7 @@ $server->on('Receive', function(Server $serv, int $fd, int $reactorId, string $d
                     $clid = (int) $data['registrar_id'];
                     $xmlString = $xmlData;
                     $trans = createTransaction($pdo, $clid, $clTRID, $xmlString);
-                    processHostUpdate($conn, $pdo, $xml, $data['clid'], $c['db_type'], $trans);
+                    processHostUpdate($conn, $pdo, $xml, $data['clid'], $c['db_type'], $trans, $c['protect_subordinate_hosts']);
                     return;
                 }
                     
@@ -1012,7 +1013,7 @@ $server->on('Receive', function(Server $serv, int $fd, int $reactorId, string $d
                     $clid = (int) $data['registrar_id'];
                     $xmlString = $xmlData;
                     $trans = createTransaction($pdo, $clid, $clTRID, $xmlString);
-                    processHostDelete($conn, $pdo, $xml, $data['clid'], $c['db_type'], $trans);
+                    processHostDelete($conn, $pdo, $xml, $data['clid'], $c['db_type'], $trans, $c['protect_subordinate_hosts']);
                     return;
                 }
                     

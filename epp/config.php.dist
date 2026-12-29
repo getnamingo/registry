@@ -35,6 +35,7 @@ return [
     'limit' => 1000,
     'period' => 60,
     'minimum_data' => false,
+    'protect_subordinate_hosts' => false,
     // Digest generated from EPP keyData: 2=SHA-256, 4=SHA-384, 6=SM3 (OpenSSL required).
     'dnssec_keydata_digest_type' => 2,
     'ns_mode' => 'hostObj', // 'hostObj' | 'hostAttr'

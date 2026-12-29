@@ -30,6 +30,10 @@ Before launching the EPP server, edit `/opt/registry/epp/config.php` to set the 
 
 You can set `'ssl_cert' => '/opt/registry/epp/epp.crt'` and `'ssl_key' => '/opt/registry/epp/epp.key'` to enable automatic TLS certificate generation and reload.
 
+Optional subordinate host protection is off by default. To enable it, set `'protect_subordinate_hosts' => true,` in `/opt/registry/epp/config.php` and `PROTECT_SUBORDINATE_HOSTS=true` in `/var/www/cp/.env`, then restart EPP. For Docker, set `NAMINGO_PROTECT_SUBORDINATE_HOSTS=true` in `.env` and recreate the containers.
+
+While a parent domain has `serverUpdateProhibited`, this setting blocks host creation, changes to glue or host status, renames into or out of the domain, and host deletion. EPP returns `2304`. Other domains can still delegate to an existing host.
+
 Once configured, you can launch the EPP server in the same way as the others:
 
 ```bash

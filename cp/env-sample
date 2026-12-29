@@ -4,6 +4,7 @@ APP_URL=https://cp.example.com
 APP_DOMAIN=example.com
 APP_ROOT=/var/www/cp
 MINIMUM_DATA=false
+PROTECT_SUBORDINATE_HOSTS=false
 REGISTRAR_ONBOARDING=false
 ONBOARDING_FEE=0
 
