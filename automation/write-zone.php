@@ -116,6 +116,7 @@ Coroutine::create(function () use ($pool, $log, $c) {
                 "SELECT domain.id, domain.name
                  FROM domain
                  WHERE domain.tldid = :id
+                   AND COALESCE(domain.rgpstatus, '') NOT IN ('redemptionPeriod', 'pendingDelete')
                    AND (
                        domain.exdate > CURRENT_TIMESTAMP
                        OR domain.rgpstatus = 'pendingRestore'
@@ -124,7 +125,10 @@ Coroutine::create(function () use ($pool, $log, $c) {
                        SELECT 1
                        FROM domain_status
                        WHERE domain_status.domain_id = domain.id
-                         AND domain_status.status IN ('clientHold', 'serverHold')
+                         AND (
+                             domain_status.status IN ('clientHold', 'serverHold')
+                             OR (domain_status.status = 'pendingDelete' AND COALESCE(domain.rgpstatus, '') <> 'pendingRestore')
+                         )
                    )
                  ORDER BY domain.name"
             );
@@ -136,6 +140,7 @@ Coroutine::create(function () use ($pool, $log, $c) {
                 $dname_clean = ($dname_clean == "$tld.") ? '@' : $dname_clean;
 
                 // NS records for the domain
+                $hasDelegation = false;
                 $sthNsRecords = $pdo->prepare('SELECT DISTINCT host.name FROM domain_host_map INNER JOIN host ON domain_host_map.host_id = host.id WHERE domain_host_map.domain_id = :did');
                 $sthNsRecords->execute([':did' => $did]);
                 while (list($hname) = $sthNsRecords->fetch(PDO::FETCH_NUM)) {
@@ -144,6 +149,7 @@ Coroutine::create(function () use ($pool, $log, $c) {
                     $nsRecord->setClass(Classes::INTERNET);
                     $nsRecord->setRdata(Factory::Ns($hname . '.'));
                     $zone->addResourceRecord($nsRecord);
+                    $hasDelegation = true;
                 }
 
                 // A/AAAA records for the domain
@@ -165,7 +171,11 @@ Coroutine::create(function () use ($pool, $log, $c) {
                     $zone->addResourceRecord($record);
                 }
 
-                // DS records for the domain
+                // Publish DS records only at a delegation.
+                if (!$hasDelegation) {
+                    continue;
+                }
+
                 $sthDS = $pdo->prepare("SELECT keytag, alg, digesttype, digest FROM secdns WHERE domain_id = :did");
                 $sthDS->execute([':did' => $did]);
                 while (list($keytag, $alg, $digesttype, $digest) = $sthDS->fetch(PDO::FETCH_NUM)) {
