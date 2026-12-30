@@ -3069,6 +3069,15 @@ class DomainsController extends Controller
         ]);
     }
     
+    private function resetDomainTransferAuthInfo($db, int $domainId, bool $secure): void
+    {
+        if ($secure) {
+            storeAuthInfo($db, 'domain', $domainId, null);
+        } else {
+            $db->exec('UPDATE domain_authInfo SET authinfo = ? WHERE domain_id = ?', [generateAuthInfo(), $domainId]);
+        }
+    }
+
     public function approveTransfer(Request $request, Response $response, $args)
     {
         if (!currentUserHasAnyRole([0, 4])) {
@@ -3325,15 +3334,7 @@ class DomainsController extends Controller
                         [$newExdate, $reid, $clid, $newRegistrantId, 'clientApproved', 'transferPeriod', $date_add, $domain_id]
                     );
 
-                    if ($secureAuthInfoTransfer) {
-                        storeAuthInfo($db, 'domain', (int)$domain_id, null);
-                    } else {
-                        $new_authinfo = generateAuthInfo();
-                        $db->exec(
-                            'UPDATE domain_authInfo SET authinfo = ? WHERE domain_id = ?',
-                            [$new_authinfo, $domain_id]
-                        );
-                    }
+                    $this->resetDomainTransferAuthInfo($db, $domain_id, $secureAuthInfoTransfer);
 
                     $existingStatus = $db->selectValue(
                         'SELECT status FROM domain_status WHERE domain_id = ? AND status = ? LIMIT 1',
@@ -3494,35 +3495,21 @@ class DomainsController extends Controller
                 return $response->withHeader('Location', '/transfers')->withStatus(302);
             }
           
-            $domain = $db->selectRow('SELECT id, trstatus FROM domain WHERE name = ? LIMIT 1',
-            [ $domainName ]);
-
-            $trstatus = $domain['trstatus'];
-            
-            if ($trstatus === 'pending') {
-                $db->update('domain', [
-                    'trstatus' => 'clientRejected'
-                ],
-                [
-                    'name' => $domainName
-                ]
+            $db->beginTransaction();
+            try {
+                $domain = $db->selectRow(
+                    "SELECT id FROM domain WHERE id = ? AND clid = ? AND trstatus = 'pending' FOR UPDATE",
+                    [$domain_id, $clid]
                 );
-                
-                $existingStatus = $db->selectValue(
-                    'SELECT status FROM domain_status WHERE domain_id = ? AND status = ? LIMIT 1',
-                    [$domain_id, 'pendingTransfer']
-                );
-
-                if ($existingStatus === 'pendingTransfer') {
-                    $db->delete(
-                        'domain_status',
-                        [
-                            'domain_id' => $domain_id,
-                            'status' => 'pendingTransfer'
-                        ]
-                    );
+                if (!$domain) {
+                    $db->rollBack();
+                    $this->container->get('flash')->addMessage('error', 'The domain is NOT pending transfer');
+                    return $response->withHeader('Location', '/transfers')->withStatus(302);
                 }
 
+                $db->update('domain', ['trstatus' => 'clientRejected'], ['id' => $domain_id]);
+                $this->resetDomainTransferAuthInfo($db, $domain_id, isSecureAuthInfoTransferEnabled($db));
+                $db->delete('domain_status', ['domain_id' => $domain_id, 'status' => 'pendingTransfer']);
                 if (!$db->selectValue('SELECT 1 FROM domain_status WHERE domain_id = ? LIMIT 1', [$domain_id])) {
                     $db->insert('domain_status', ['domain_id' => $domain_id, 'status' => 'ok']);
                 }
@@ -3549,12 +3536,16 @@ class DomainsController extends Controller
                     ]
                 );
 
-                $this->container->get('flash')->addMessage('success', 'Transfer for ' . $domainName . ' has been rejected successfully');
-                return $response->withHeader('Location', '/transfers')->withStatus(302);
-            } else {
-                $this->container->get('flash')->addMessage('error', 'The domain is NOT pending transfer');
-                return $response->withHeader('Location', '/transfers')->withStatus(302);
+                $db->commit();
+            } catch (\Throwable $e) {
+                if ($db->isTransactionActive()) {
+                    $db->rollBack();
+                }
+                throw $e;
             }
+
+            $this->container->get('flash')->addMessage('success', 'Transfer for ' . $domainName . ' has been rejected successfully');
+            return $response->withHeader('Location', '/transfers')->withStatus(302);
         //}
     }
     
@@ -3599,6 +3590,7 @@ class DomainsController extends Controller
 
             $domain_id = $domain['id'];
             $db->update('domain', ['trstatus' => 'clientCancelled'], ['id' => $domain_id]);
+            $this->resetDomainTransferAuthInfo($db, $domain_id, isSecureAuthInfoTransferEnabled($db));
             $db->delete('domain_status', ['domain_id' => $domain_id, 'status' => 'pendingTransfer']);
             if (!$db->selectValue('SELECT 1 FROM domain_status WHERE domain_id = ? LIMIT 1', [$domain_id])) {
                 $db->insert('domain_status', ['domain_id' => $domain_id, 'status' => 'ok']);

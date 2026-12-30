@@ -519,12 +519,18 @@ function processContactTransfer($conn, $db, $xml, $clid, $config, $trans) {
     }
 }
 
-function clearDomainPendingTransfer($db, int $domainId): void {
+function clearDomainTransferState($db, int $domainId): void {
     $db->prepare("DELETE FROM domain_status WHERE domain_id = ? AND status = 'pendingTransfer'")->execute([$domainId]);
     $stmt = $db->prepare('SELECT 1 FROM domain_status WHERE domain_id = ? LIMIT 1');
     $stmt->execute([$domainId]);
     if (!$stmt->fetchColumn()) {
         $db->prepare("INSERT INTO domain_status (domain_id, status) VALUES (?, 'ok')")->execute([$domainId]);
+    }
+
+    if (isSecureAuthInfoTransferEnabled($db)) {
+        storeAuthInfo($db, 'domain', $domainId, null);
+    } else {
+        $db->prepare('UPDATE domain_authInfo SET authinfo = ? WHERE domain_id = ?')->execute([generateAuthInfo(), $domainId]);
     }
 }
 
@@ -821,15 +827,7 @@ function processDomainTransfer($conn, $db, $xml, $clid, $config, $trans) {
                     ])
                 ]);
 
-                clearDomainPendingTransfer($db, $domain_id);
-
-                if (!isSecureAuthInfoTransferEnabled($db)) {
-                    $new_authinfo = generateAuthInfo();
-                    $stmt = $db->prepare("UPDATE domain_authInfo SET authinfo = ? WHERE domain_id = ?");
-                    $stmt->execute([$new_authinfo, $domain_id]);
-                } else {
-                    storeAuthInfo($db, 'domain', (int)$domain_id, null);
-                }
+                clearDomainTransferState($db, $domain_id);
 
                 if (!($config['minimum_data'] ?? false)) {
                     foreach ($contactMap as $contact) {
@@ -989,7 +987,7 @@ function processDomainTransfer($conn, $db, $xml, $clid, $config, $trans) {
                     ])
                 ]);
 
-                clearDomainPendingTransfer($db, $domain_id);
+                clearDomainTransferState($db, $domain_id);
 
                 $stmt = $db->prepare("SELECT id, registrant, crdate, exdate, lastupdate, clid, crid, upid, trdate, trstatus, reid, redate, acid, acdate, transfer_exdate FROM domain WHERE name = :name LIMIT 1");
                 $stmt->execute(['name' => $domainName]);
@@ -1137,8 +1135,14 @@ function processDomainTransfer($conn, $db, $xml, $clid, $config, $trans) {
             try {
                 $db->beginTransaction();
 
-                $stmtUpdate = $db->prepare("UPDATE domain SET trstatus = 'clientRejected', acdate = CURRENT_TIMESTAMP(3) WHERE id = :domain_id");
-                $success = $stmtUpdate->execute(['domain_id' => $domain_id]);
+                $stmtUpdate = $db->prepare("UPDATE domain SET trstatus = 'clientRejected', acdate = CURRENT_TIMESTAMP(3)
+                    WHERE id = ? AND clid = ? AND trstatus = 'pending'");
+                $stmtUpdate->execute([$domain_id, $registrar_id_domain]);
+                if ($stmtUpdate->rowCount() !== 1) {
+                    $db->rollBack();
+                    sendEppError($conn, $db, 2301, 'The domain is no longer pending transfer', $clTRID, $trans);
+                    return;
+                }
 
                 $stmt = $db->prepare("SELECT trstatus, acdate FROM domain WHERE id = :domain_id LIMIT 1");
                 $stmt->execute(['domain_id' => $domain_id]);
@@ -1163,7 +1167,7 @@ function processDomainTransfer($conn, $db, $xml, $clid, $config, $trans) {
                     ])
                 ]);
 
-                clearDomainPendingTransfer($db, $domain_id);
+                clearDomainTransferState($db, $domain_id);
 
                 $stmtReID = $db->prepare("SELECT clid FROM registrar WHERE id = :reid LIMIT 1");
                 $stmtReID->execute(['reid' => $reid]);
