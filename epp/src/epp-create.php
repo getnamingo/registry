@@ -2078,13 +2078,6 @@ function processDomainCreate($conn, $db, $xml, $clid, $database_type, $trans, $m
                 return;
             }
 
-            $paymentHistoryStmt = $db->prepare("INSERT INTO payment_history (registrar_id,date,description,amount) VALUES(:registrar_id,CURRENT_TIMESTAMP(3),:description,:amount)");
-            $paymentHistoryStmt->execute([
-                ':registrar_id' => $clid,
-                ':description' => "create domain $domainName for period $date_add MONTH",
-                ':amount' => "-$price"
-            ]);
-
             $selectDomainDatesStmt = $db->prepare("SELECT crdate,exdate FROM domain WHERE name = :name LIMIT 1");
             $selectDomainDatesStmt->execute([':name' => $domainName]);
             [$from, $to] = $selectDomainDatesStmt->fetch(PDO::FETCH_NUM);
@@ -2100,6 +2093,14 @@ function processDomainCreate($conn, $db, $xml, $clid, $database_type, $trans, $m
                 ':to' => $to,
                 ':price' => $price
             ]);
+
+            $statementId = $db->lastInsertId($database_type === 'pgsql' ? 'statement_id_seq' : null);
+            $reference = "$domain_id:$currency:$statementId";
+            $payment = $db->prepare(
+                "INSERT INTO payment_history (registrar_id, date, description, amount, gateway, gateway_reference)
+                 VALUES (?, CURRENT_TIMESTAMP(3), ?, ?, 'domain_charge', ?)"
+            );
+            $payment->execute([$clid, "create domain $domainName for period $date_add MONTH", -$price, $reference]);
 
             if (!empty($hostObj_list) && is_array($hostObj_list)) {
                 foreach ($hostObj_list as $node) {

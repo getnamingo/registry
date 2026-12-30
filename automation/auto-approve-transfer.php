@@ -271,21 +271,19 @@ try {
                 throw new RuntimeException("Registrar $reid has insufficient funds for transfer of $name");
             }
 
-            $stmt_payment = $dbh->prepare(
-                'INSERT INTO payment_history (registrar_id, date, description, amount)
-                 VALUES (?, CURRENT_TIMESTAMP, ?, ?)'
-            );
-            $stmt_payment->execute([
-                $reid,
-                "transfer domain $name for period $date_add MONTH",
-                -$price,
-            ]);
-
             $to = $dbh->query("SELECT exdate FROM domain WHERE id = '$domain_id' LIMIT 1")->fetchColumn();
                 
             $statementPeriodColumns = $c['db_type'] === 'pgsql' ? '"fromS","toS"' : 'fromS,toS';
             $stmt_insert_statement = $dbh->prepare("INSERT INTO statement (registrar_id,date,command,domain_name,length_in_months,$statementPeriodColumns,amount) VALUES(?,CURRENT_TIMESTAMP,?,?,?,?,?,?)");
             $stmt_insert_statement->execute([$reid, 'transfer', $name, $date_add, $from, $to, $price]);
+
+            $statementId = $dbh->lastInsertId($c['db_type'] === 'pgsql' ? 'statement_id_seq' : null);
+            $reference = "$domain_id:$currency:$statementId";
+            $payment = $dbh->prepare(
+                "INSERT INTO payment_history (registrar_id, date, description, amount, gateway, gateway_reference)
+                 VALUES (?, CURRENT_TIMESTAMP(3), ?, ?, 'domain_charge', ?)"
+            );
+            $payment->execute([$reid, "transfer domain $name for period $date_add MONTH", -$price, $reference]);
 
             $stmt_select_domain = $dbh->prepare("
                 SELECT
