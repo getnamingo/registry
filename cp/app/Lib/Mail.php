@@ -56,10 +56,11 @@ class Mail
                 $mail->SMTPDebug = 0;
                 $mail->isSMTP();
                 $mail->Host = envi('MAIL_HOST');
-                $mail->SMTPAuth = true;
-                $mail->Username = envi('MAIL_USERNAME');
-                $mail->Password = envi('MAIL_PASSWORD');
-                $mail->SMTPSecure = envi('MAIL_ENCRYPTION');
+                $mail->Username = envi('MAIL_USERNAME', '');
+                $mail->Password = envi('MAIL_PASSWORD', '');
+                $mail->SMTPAuth = $mail->Username !== '';
+                $mail->SMTPSecure = envi('MAIL_ENCRYPTION', PHPMailer::ENCRYPTION_STARTTLS);
+                $mail->SMTPAutoTLS = $mail->SMTPSecure !== '';
                 $mail->Port = envi('MAIL_PORT');
 
                 $mail->setFrom($from['email'], $from['name']);

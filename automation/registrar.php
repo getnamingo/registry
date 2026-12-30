@@ -66,6 +66,10 @@ $sql = 'SELECT id, clid, name, accountBalance AS "accountBalance",
         FROM registrar';
 
 try {
+    $redis = new Redis();
+    if (!$redis->connect('127.0.0.1', 6379, 1.0)) {
+        throw new RuntimeException('Failed to connect to Redis');
+    }
     $stmt = $pdo->query($sql);
 
     while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
@@ -77,11 +81,22 @@ try {
         $row['notificationThreshold'] = number_format($threshold, 2, '.', '');
 
         if (($balance + $creditLimit) < 0) {
-            sendEmail($row, 'over_limit', $log, $supportEmail, $supportPhoneNumber, $registryName);
+            $case = 'over_limit';
         } elseif ($balance == 0) {
-            sendEmail($row, 'zero_balance', $log, $supportEmail, $supportPhoneNumber, $registryName);
+            $case = 'zero_balance';
         } elseif ($balance <= $threshold) {
-            sendEmail($row, 'low_balance', $log, $supportEmail, $supportPhoneNumber, $registryName);
+            $case = 'low_balance';
+        } else {
+            continue;
+        }
+
+        // Reserve briefly during queueing. A different alert type can still be sent immediately.
+        $key = "registrar-alert:{$c['db_database']}:{$row['id']}:$case";
+        if (!$redis->set($key, 1, ['nx', 'ex' => 300])) {
+            continue;
+        }
+        if (sendEmail($row, $case, $log, $supportEmail, $supportPhoneNumber, $registryName)) {
+            $redis->expire($key, 86400);
         }
     }
 
@@ -93,7 +108,7 @@ try {
 }
 
 // Function to send email
-function sendEmail($data, $case, $log, $supportEmail, $supportPhoneNumber, $registryName) {
+function sendEmail($data, $case, $log, $supportEmail, $supportPhoneNumber, $registryName): bool {
     global $c;
 
     switch ($case) {
@@ -151,7 +166,7 @@ function sendEmail($data, $case, $log, $supportEmail, $supportPhoneNumber, $regi
             'clid' => $data['clid'],
             'error' => $e->getMessage(),
         ]);
-        return;
+        return false;
     }
 
     $url = 'http://127.0.0.1:8250';
@@ -173,7 +188,7 @@ function sendEmail($data, $case, $log, $supportEmail, $supportPhoneNumber, $regi
         $log->error('Unable to initialize cURL', [
             'clid' => $data['clid'],
         ]);
-        return;
+        return false;
     }
 
     curl_setopt_array($curl, [
@@ -196,7 +211,7 @@ function sendEmail($data, $case, $log, $supportEmail, $supportPhoneNumber, $regi
             'error' => $curlError,
             'errno' => $curlErrno,
         ]);
-        return;
+        return false;
     }
 
     if ($httpCode !== 202) {
@@ -205,7 +220,7 @@ function sendEmail($data, $case, $log, $supportEmail, $supportPhoneNumber, $regi
             'http_code' => $httpCode,
             'response' => substr((string)$response, 0, 500),
         ]);
-        return;
+        return false;
     }
 
     $result = json_decode($response, true);
@@ -214,4 +229,5 @@ function sendEmail($data, $case, $log, $supportEmail, $supportPhoneNumber, $regi
         'clid' => $data['clid'],
         'message_id' => $result['id'] ?? null,
     ]);
+    return true;
 }

@@ -89,10 +89,11 @@ class Logger extends \Monolog\Logger
                 $mailToAddress = $_ENV['MAIL_TO_ADDRESS'] ?? null;
 
                 $mail->Host       = $_ENV['MAIL_HOST'];
-                $mail->SMTPAuth   = true;
-                $mail->Username   = $_ENV['MAIL_USERNAME'];
-                $mail->Password   = $_ENV['MAIL_PASSWORD'];
-                $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
+                $mail->Username   = $_ENV['MAIL_USERNAME'] ?? '';
+                $mail->Password   = $_ENV['MAIL_PASSWORD'] ?? '';
+                $mail->SMTPAuth   = $mail->Username !== '';
+                $mail->SMTPSecure = $_ENV['MAIL_ENCRYPTION'] ?? PHPMailer::ENCRYPTION_STARTTLS;
+                $mail->SMTPAutoTLS = $mail->SMTPSecure !== '';
                 $mail->Port       = $_ENV['MAIL_PORT'];
                 $mail->setFrom($_ENV['MAIL_FROM_ADDRESS'], $_ENV['MAIL_FROM_NAME']);
                 if (!$mailToAddress) {
