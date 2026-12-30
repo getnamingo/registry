@@ -135,9 +135,10 @@ class FinancialsController extends Controller
 
         $issueDate = new \DateTime($invoice_details['issue_date']);
         $firstDayPrevMonth = (clone $issueDate)->modify('first day of last month')->format('Y-m-d');
-        $lastDayPrevMonth = (clone $issueDate)->modify('last day of last month')->format('Y-m-d');
-        $statement = $db->select('SELECT * FROM statement WHERE date BETWEEN ? AND ? AND registrar_id = ?',
-        [ $firstDayPrevMonth, $lastDayPrevMonth, $invoice_details['registrar_id'] ]
+        $firstDayThisMonth = $issueDate->format('Y-m-01');
+        $statement = $db->select(
+            "SELECT * FROM statement WHERE registrar_id = ? AND date >= ? AND date < ? AND domain_name <> 'deposit'",
+            [$invoice_details['registrar_id'], $firstDayPrevMonth, $firstDayThisMonth]
         );
         
         $refunds = $db->select("
@@ -147,15 +148,15 @@ class FinancialsController extends Controller
                 amount * -1 AS amount -- negate the refund to show as negative
             FROM payment_history
             WHERE registrar_id = ?
-              AND date BETWEEN ? AND ?
+              AND date >= ? AND date < ?
               AND description LIKE '%provides a credit%'
         ", [
             $invoice_details['registrar_id'],
             $firstDayPrevMonth,
-            $lastDayPrevMonth
-        ]);
+            $firstDayThisMonth
+        ]) ?? [];
 
-        foreach (($refunds ?? []) as &$r) {
+        foreach ($refunds as &$r) {
             $r['domain_name'] = '(refund)';
             $r['command'] = 'REFUND';
             $r['type'] = 'credit';
@@ -186,7 +187,6 @@ class FinancialsController extends Controller
         } else {
             $validVAT = null;
         }
-        $totalAmount = $grossPrice + $taxValue;
         $billing_country = $iso3166->alpha2($billing['cc']);
         $billing_country = $billing_country['name'];
 
@@ -200,7 +200,7 @@ class FinancialsController extends Controller
         $formattedVatRate = $numberFormatter->format($taxRate * 100) . "%";
         $formattedVatAmount = $currencyFormatter->formatCurrency($taxValue, $currency);
         $formattedNetPrice = $currencyFormatter->formatCurrency($netPrice, $currency);
-        $formattedTotalAmount = $currencyFormatter->formatCurrency($totalAmount, $currency);
+        $formattedTotalAmount = $currencyFormatter->formatCurrency($grossPrice, $currency);
 
         // Pass formatted values to Twig
         return view($response, 'admin/financials/viewInvoice.twig', [
