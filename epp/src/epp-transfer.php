@@ -519,6 +519,15 @@ function processContactTransfer($conn, $db, $xml, $clid, $config, $trans) {
     }
 }
 
+function clearDomainPendingTransfer($db, int $domainId): void {
+    $db->prepare("DELETE FROM domain_status WHERE domain_id = ? AND status = 'pendingTransfer'")->execute([$domainId]);
+    $stmt = $db->prepare('SELECT 1 FROM domain_status WHERE domain_id = ? LIMIT 1');
+    $stmt->execute([$domainId]);
+    if (!$stmt->fetchColumn()) {
+        $db->prepare("INSERT INTO domain_status (domain_id, status) VALUES (?, 'ok')")->execute([$domainId]);
+    }
+}
+
 function processDomainTransfer($conn, $db, $xml, $clid, $config, $trans) {
     $statementPeriodColumns = ($config['db_type'] ?? null) === 'pgsql' ? '"fromS","toS"' : 'fromS,toS';
     $domainName = (string) $xml->command->transfer->children('urn:ietf:params:xml:ns:domain-1.0')->transfer->name;
@@ -812,18 +821,7 @@ function processDomainTransfer($conn, $db, $xml, $clid, $config, $trans) {
                     ])
                 ]);
 
-                $stmt = $db->prepare('SELECT status FROM domain_status WHERE domain_id = ? AND status = ? LIMIT 1');
-                $stmt->execute([$domain_id, 'pendingTransfer']);
-                $existingStatus = $stmt->fetchColumn();
-                $stmt->closeCursor();
-
-                if ($existingStatus === 'pendingTransfer') {
-                    $deleteStmt = $db->prepare('DELETE FROM domain_status WHERE domain_id = ? AND status = ?');
-                    $deleteStmt->execute([$domain_id, 'pendingTransfer']);
-                }
-
-                $insertStmt = $db->prepare('INSERT INTO domain_status (domain_id, status) VALUES (?, ?)');
-                $insertStmt->execute([$domain_id, 'ok']);
+                clearDomainPendingTransfer($db, $domain_id);
 
                 if (!isSecureAuthInfoTransferEnabled($db)) {
                     $new_authinfo = generateAuthInfo();
@@ -991,18 +989,7 @@ function processDomainTransfer($conn, $db, $xml, $clid, $config, $trans) {
                     ])
                 ]);
 
-                $stmt = $db->prepare('SELECT status FROM domain_status WHERE domain_id = ? AND status = ? LIMIT 1');
-                $stmt->execute([$domain_id, 'pendingTransfer']);
-                $existingStatus = $stmt->fetchColumn();
-                $stmt->closeCursor();
-
-                if ($existingStatus === 'pendingTransfer') {
-                    $deleteStmt = $db->prepare('DELETE FROM domain_status WHERE domain_id = ? AND status = ?');
-                    $deleteStmt->execute([$domain_id, 'pendingTransfer']);
-                }
-
-                $insertStmt = $db->prepare('INSERT INTO domain_status (domain_id, status) VALUES (?, ?)');
-                $insertStmt->execute([$domain_id, 'ok']);
+                clearDomainPendingTransfer($db, $domain_id);
 
                 $stmt = $db->prepare("SELECT id, registrant, crdate, exdate, lastupdate, clid, crid, upid, trdate, trstatus, reid, redate, acid, acdate, transfer_exdate FROM domain WHERE name = :name LIMIT 1");
                 $stmt->execute(['name' => $domainName]);
@@ -1176,18 +1163,7 @@ function processDomainTransfer($conn, $db, $xml, $clid, $config, $trans) {
                     ])
                 ]);
 
-                $stmt = $db->prepare('SELECT status FROM domain_status WHERE domain_id = ? AND status = ? LIMIT 1');
-                $stmt->execute([$domain_id, 'pendingTransfer']);
-                $existingStatus = $stmt->fetchColumn();
-                $stmt->closeCursor();
-
-                if ($existingStatus === 'pendingTransfer') {
-                    $deleteStmt = $db->prepare('DELETE FROM domain_status WHERE domain_id = ? AND status = ?');
-                    $deleteStmt->execute([$domain_id, 'pendingTransfer']);
-                }
-
-                $insertStmt = $db->prepare('INSERT INTO domain_status (domain_id, status) VALUES (?, ?)');
-                $insertStmt->execute([$domain_id, 'ok']);
+                clearDomainPendingTransfer($db, $domain_id);
 
                 $stmtReID = $db->prepare("SELECT clid FROM registrar WHERE id = :reid LIMIT 1");
                 $stmtReID->execute(['reid' => $reid]);

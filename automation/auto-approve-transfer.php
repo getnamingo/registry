@@ -246,11 +246,11 @@ try {
                 ':domain_id' => $domain_id
             ]);
 
-            // Insert "ok" status
-            $stmt_insert_ok = $dbh->prepare("INSERT INTO domain_status (domain_id, status) VALUES (:domain_id, 'ok')");
-            $stmt_insert_ok->execute([
-                ':domain_id' => $domain_id
-            ]);
+            $stmt = $dbh->prepare('SELECT 1 FROM domain_status WHERE domain_id = ? LIMIT 1');
+            $stmt->execute([$domain_id]);
+            if (!$stmt->fetchColumn()) {
+                $dbh->prepare("INSERT INTO domain_status (domain_id, status) VALUES (?, 'ok')")->execute([$domain_id]);
+            }
 
             if (!$minimum_data) {
                 foreach ($contactMap as $contact) {
