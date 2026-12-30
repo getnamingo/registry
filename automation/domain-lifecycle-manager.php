@@ -213,13 +213,17 @@ class DomainLifecycleManager {
                 throw new RuntimeException("Registrar {$domain['clid']} has insufficient funds for auto-renewal");
             }
 
-            $sth = $this->dbh->prepare("INSERT INTO payment_history (registrar_id, date, description, amount) VALUES(?, CURRENT_TIMESTAMP, ?, ?)");
-            $description = "autoRenew domain {$domain['name']} for period 12 MONTH";
-            $sth->execute([$domain['clid'], $description, -$price]);
-
             $statementPeriodColumns = $this->config['db_type'] === 'pgsql' ? '"fromS", "toS"' : 'fromS, toS';
             $sthStatement = $this->dbh->prepare("INSERT INTO statement (registrar_id, date, command, domain_name, length_in_months, $statementPeriodColumns, amount) VALUES(?, CURRENT_TIMESTAMP, ?, ?, ?, ?, ?, ?)");
             $sthStatement->execute([$domain['clid'], 'autoRenew', $domain['name'], '12', $from, $renewedDate, $price]);
+
+            $statementId = $this->dbh->lastInsertId($this->config['db_type'] === 'pgsql' ? 'statement_id_seq' : null);
+            $reference = "{$domain_id}:{$registrar['currency']}:$statementId";
+            $payment = $this->dbh->prepare(
+                "INSERT INTO payment_history (registrar_id, date, description, amount, gateway, gateway_reference)
+                 VALUES (?, CURRENT_TIMESTAMP(3), ?, ?, 'domain_charge', ?)"
+            );
+            $payment->execute([$domain['clid'], "autoRenew domain {$domain['name']} for period 12 MONTH", -$price, $reference]);
 
             $this->updateStatistics('renewed_domains');
 

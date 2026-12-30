@@ -850,10 +850,6 @@ function processDomainTransfer($conn, $db, $xml, $clid, $config, $trans) {
                     return;
                 }
 
-                $stmt = $db->prepare("INSERT INTO payment_history (registrar_id,date,description,amount) VALUES(:reid, CURRENT_TIMESTAMP(3), :description, :amount)");
-                $description = "transfer domain $domainName for period $date_add MONTH";
-                $stmt->execute(['reid' => $row['reid'], 'description' => $description, 'amount' => -$price]);
-
                 $stmt = $db->prepare("SELECT exdate FROM domain WHERE id = :domain_id LIMIT 1");
                 $stmt->execute(['domain_id' => $domain_id]);
                 $to = $stmt->fetchColumn();
@@ -861,6 +857,14 @@ function processDomainTransfer($conn, $db, $xml, $clid, $config, $trans) {
 
                 $stmt = $db->prepare("INSERT INTO statement (registrar_id,date,command,domain_name,length_in_months,$statementPeriodColumns,amount) VALUES(:registrar_id, CURRENT_TIMESTAMP(3), :command, :domain_name, :length_in_months, :from, :to, :amount)");
                 $stmt->execute(['registrar_id' => $row['reid'], 'command' => 'transfer', 'domain_name' => $domainName, 'length_in_months' => $date_add, 'from' => $from, 'to' => $to, 'amount' => $price]);
+
+                $statementId = $db->lastInsertId(($config['db_type'] ?? null) === 'pgsql' ? 'statement_id_seq' : null);
+                $reference = "$domain_id:$currency:$statementId";
+                $payment = $db->prepare(
+                    "INSERT INTO payment_history (registrar_id, date, description, amount, gateway, gateway_reference)
+                     VALUES (?, CURRENT_TIMESTAMP(3), ?, ?, 'domain_charge', ?)"
+                );
+                $payment->execute([$row['reid'], "transfer domain $domainName for period $date_add MONTH", -$price, $reference]);
 
                 $stmt = $db->prepare("SELECT id,registrant,crdate,exdate,lastupdate,clid,crid,upid,trdate,trstatus,reid,redate,acid,acdate,transfer_exdate FROM domain WHERE name = :name LIMIT 1");
                 $stmt->execute(['name' => $domainName]);

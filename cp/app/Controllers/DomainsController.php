@@ -846,11 +846,6 @@ class DomainsController extends Controller
                     throw new \RuntimeException('Low credit: minimum threshold reached');
                 }
 
-                $db->exec(
-                    'INSERT INTO payment_history (registrar_id, date, description, amount) VALUES (?, CURRENT_TIMESTAMP(3), ?, ?)',
-                    [$clid, "create domain " . strtolower($domainName) . " for period $date_add MONTH", "-$price"]
-                );
-
                 $row = $db->selectRow(
                     'SELECT crdate, exdate FROM domain WHERE name = ? LIMIT 1',
                     [$domainName]
@@ -872,6 +867,14 @@ class DomainsController extends Controller
                         'toS' => $to,
                         'amount' => $price
                     ]
+                );
+
+                $statementId = $db->getlastInsertId(envi('DB_DRIVER') === 'pgsql' ? 'statement_id_seq' : null);
+                $reference = "$domain_id:$currency:$statementId";
+                $db->exec(
+                    "INSERT INTO payment_history (registrar_id, date, description, amount, gateway, gateway_reference)
+                     VALUES (?, CURRENT_TIMESTAMP(3), ?, ?, 'domain_charge', ?)",
+                    [$clid, "create domain " . strtolower($domainName) . " for period $date_add MONTH", -$price, $reference]
                 );
 
                 if (!empty($nameservers)) {
@@ -2201,11 +2204,6 @@ class DomainsController extends Controller
                     throw new \RuntimeException('Low credit: minimum threshold reached');
                 }
                 
-                $db->exec(
-                    'INSERT INTO payment_history (registrar_id, date, description, amount) VALUES (?, CURRENT_TIMESTAMP(3), ?, ?)',
-                    [$clid, "renew domain $domainName for period $date_add MONTH", "-$price"]
-                );
-
                 $to = $renewedExdate;
 
                 $currentDateTime = new \DateTime();
@@ -2223,6 +2221,14 @@ class DomainsController extends Controller
                         'amount' => $price
                     ]
                   );
+
+                $statementId = $db->getlastInsertId(envi('DB_DRIVER') === 'pgsql' ? 'statement_id_seq' : null);
+                $reference = "$domain_id:$currency:$statementId";
+                $db->exec(
+                    "INSERT INTO payment_history (registrar_id, date, description, amount, gateway, gateway_reference)
+                     VALUES (?, CURRENT_TIMESTAMP(3), ?, ?, 'domain_charge', ?)",
+                    [$clid, "renew domain $domainName for period $date_add MONTH", -$price, $reference]
+                );
 
                 $db->exec(envi('DB_DRIVER') === 'pgsql'
                     ? 'INSERT INTO statistics (date) VALUES(CURRENT_DATE) ON CONFLICT (date) DO NOTHING'
@@ -2364,7 +2370,7 @@ class DomainsController extends Controller
 
                 $db->beginTransaction();
                 try {
-                $domain = $db->selectRow('SELECT id, name, tldid, registrant, crdate, exdate, clid, crid, upid, trdate, trstatus, reid, redate, acid, acdate, rgpstatus, addPeriod AS "addPeriod", autoRenewPeriod AS "autoRenewPeriod", renewPeriod AS "renewPeriod", renewedDate AS "renewedDate", transferPeriod AS "transferPeriod" FROM domain WHERE name = ? LIMIT 1 FOR UPDATE',
+                $domain = $db->selectRow('SELECT id, name, clid, crdate, trdate, rgpresTime AS restored, rgpstatus, CURRENT_TIMESTAMP(3) AS deleted_at FROM domain WHERE name = ? LIMIT 1 FOR UPDATE',
                 [ $args ]);
 
                 if (!$domain) {
@@ -2373,34 +2379,7 @@ class DomainsController extends Controller
             
                 $domainName = $domain['name'];
                 $domain_id = $domain['id'];
-                $tldid = $domain['tldid'];
-                $registrant = $domain['registrant'];
-                $crdate = $domain['crdate'];
-                $exdate = $domain['exdate'];
                 $registrar_id_domain = $domain['clid'];
-                $crid = $domain['crid'];
-                $upid = $domain['upid'];
-                $trdate = $domain['trdate'];
-                $trstatus = $domain['trstatus'];
-                $reid = $domain['reid'];
-                $redate = $domain['redate'];
-                $acid = $domain['acid'];
-                $acdate = $domain['acdate'];
-                $rgpstatus = $domain['rgpstatus'];
-                $addPeriod = $domain['addPeriod'];
-                $autoRenewPeriod = $domain['autoRenewPeriod'];
-                $renewPeriod = $domain['renewPeriod'];
-                $renewedDate = $domain['renewedDate'];
-                $transferPeriod = $domain['transferPeriod'];
-
-                $parts = extractDomainAndTLD($domainName, $db);
-                $label = $parts['domain'];
-                $domain_extension = '.' . strtoupper($parts['tld']);
-
-                $tld_id = $db->selectValue(
-                    "SELECT id FROM domain_tld WHERE UPPER(tld) = ?",
-                    [$domain_extension]
-                );
 
                 if ($_SESSION["auth_roles"] != 0) {
                     $clid = $db->selectValue('SELECT registrar_id FROM registrar_users WHERE user_id = ?', [$_SESSION['auth_user_id']]);
@@ -2416,7 +2395,8 @@ class DomainsController extends Controller
                     [ $domain_id ]
                 ) ?? [];
 
-                $isImmediateDeletion = $rgpstatus === 'addPeriod' && new \DateTime() < (new \DateTime($crdate))->modify('+5 days');
+                $now = new \DateTimeImmutable($domain['deleted_at']);
+                $isImmediateDeletion = $domain['rgpstatus'] === 'addPeriod' && $now < (new \DateTimeImmutable($domain['crdate']))->modify('+5 days');
                 foreach ($results as $row) {
                     $status = $row['status'];
                     if (preg_match('/(UpdateProhibited|DeleteProhibited)$|^pending/', $status)
@@ -2456,177 +2436,141 @@ class DomainsController extends Controller
                     ]
                 );
 
-                if ($rgpstatus) {
-                    if ($rgpstatus === 'addPeriod') {
-                        if ($isImmediateDeletion) {
-                            $currency = $db->selectValue('SELECT currency FROM registrar WHERE id = ?', [$clid]);
-                            $returnValue = getDomainPrice($db, $domainName, $tld_id, $addPeriod, 'create', $clid, $currency);
-                            $price = $returnValue['price'];
-            
-                            if (!isset($price) || ($returnValue['type'] ?? 'not_found') === 'not_found') {
-                                $this->container->get('flash')->addMessage('error', 'The price, period and currency for such TLD are not declared');
-                                return $response->withHeader('Location', '/domains')->withStatus(302);
-                            }
-                            
-                            if (!creditRegistrarBalance($db, (int)$clid, $price)) {
-                                throw new \RuntimeException('Registrar account does not exist');
-                            }
-                                
-                                $description = "domain name is deleted by the registrar during grace addPeriod, the registry provides a credit for the cost of the registration domain $domainName for period $addPeriod MONTH";
-                                $db->exec(
-                                    'INSERT INTO payment_history (registrar_id, date, description, amount) VALUES(?, CURRENT_TIMESTAMP(3), ?, ?)',
-                                    [$clid, $description, $price]
-                                );
-                                
-                                $hostIds = $db->select(
-                                    'SELECT id FROM host WHERE domain_id = ?',
-                                    [$domain_id]
-                                );
+                $currency = $db->selectValue('SELECT currency FROM registrar WHERE id = ?', [$clid]);
+                // Only linked debits identify the registration, currency and original statement.
+                $prefix = "$domain_id:$currency:";
+                $since = max($now->modify('-45 days')->format('Y-m-d H:i:s.v'), $domain['trdate'], $domain['restored']);
 
-                                if (is_array($hostIds) && !empty($hostIds)) {
-                                    foreach ($hostIds as $host) {
-                                        $host_id = $host['id'];
+                $charges = $db->select(
+                    "SELECT p.gateway_reference, -p.amount AS credit, p.date, r.id AS refunded
+                     FROM payment_history p
+                     LEFT JOIN payment_history r ON r.gateway = 'grace_refund' AND r.gateway_reference = p.gateway_reference
+                     WHERE p.gateway = 'domain_charge' AND p.gateway_reference LIKE ? AND p.registrar_id = ? AND p.date >= ?
+                     ORDER BY p.id DESC",
+                    [$prefix . '%', $clid, $since]
+                );
+                if (!$charges && in_array($domain['rgpstatus'], ['addPeriod', 'renewPeriod', 'autoRenewPeriod', 'transferPeriod'], true)) {
+                    error_log("Review grace credit for domain ID $domain_id, registrar ID $clid. No linked charge found.");
+                }
 
-                                        // Delete operations
-                                        $db->delete(
-                                            'host_addr',
-                                            [
-                                                'host_id' => $host_id
-                                            ]
-                                        );
-                                        $db->delete(
-                                            'host_status',
-                                            [
-                                                'host_id' => $host_id
-                                            ]
-                                        );
-                                    }
-                                }
+                $fromColumn = envi('DB_DRIVER') === 'pgsql' ? '"fromS"' : 'fromS';
+                foreach ($charges ?? [] as $charge) {
+                    $reference = $charge['gateway_reference'];
+                    $statement = $db->selectRow(
+                        "SELECT command, $fromColumn AS start_date FROM statement
+                         WHERE id = ? AND registrar_id = ? AND amount = ? AND LOWER(domain_name) = LOWER(?)",
+                        [substr($reference, strlen($prefix)), $clid, $charge['credit'], $domainName]
+                    );
+                    if (!$statement) {
+                        throw new \RuntimeException('Domain charge does not match its statement');
+                    }
 
-                                // Delete domain related records
-                                $db->delete(
-                                    'domain_contact_map',
-                                    [
-                                        'domain_id' => $domain_id
-                                    ]
-                                );
-                                $db->delete(
-                                    'domain_host_map',
-                                    [
-                                        'domain_id' => $domain_id
-                                    ]
-                                );
-                                $db->delete(
-                                    envi('DB_DRIVER') === 'pgsql' ? 'domain_authinfo' : 'domain_authInfo',
-                                    [
-                                        'domain_id' => $domain_id
-                                    ]
-                                );
-                                $db->delete(
-                                    'domain_status',
-                                    [
-                                        'domain_id' => $domain_id
-                                    ]
-                                );
-                                $db->delete(
-                                    'host',
-                                    [
-                                        'domain_id' => $domain_id
-                                    ]
-                                );
-                                $db->delete(
-                                    'secdns',
-                                    [
-                                        'domain_id' => $domain_id
-                                    ]
-                                );
-                                $db->delete(
-                                    'domain',
-                                    [
-                                        'id' => $domain_id
-                                    ]
-                                );
-                                
-                                $db->exec(envi('DB_DRIVER') === 'pgsql'
-                                    ? 'INSERT INTO statistics (date) VALUES(CURRENT_DATE) ON CONFLICT (date) DO NOTHING'
-                                    : 'INSERT IGNORE INTO statistics (date) VALUES(CURRENT_DATE)');
-
-                                $db->exec(
-                                    'UPDATE statistics SET deleted_domains = deleted_domains + 1 WHERE date = CURRENT_DATE'
-                                );
+                    $command = $statement['command'];
+                    $start = match ($command) {
+                        'create' => $domain['crdate'],
+                        'transfer' => $domain['trdate'],
+                        'autoRenew' => $statement['start_date'],
+                        'renew' => $charge['date'],
+                        default => null,
+                    };
+                    $period = $command === 'autoRenew' ? '+45 days' : '+5 days';
+                    if ($start && !$charge['refunded'] && $charge['credit'] > 0
+                        && $now < (new \DateTimeImmutable($start))->modify($period)) {
+                        $description = "The registry provides a credit for the $command fee for domain $domainName during the grace period.";
+                        if (!creditRegistrarBalance($db, (int)$clid, $charge['credit'])) {
+                            throw new \RuntimeException('Registrar account does not exist');
                         }
-                    } elseif ($rgpstatus === 'autoRenewPeriod') {
-                        $graceEnd = (new \DateTime($renewedDate))->modify('+45 days');
-                        $autoRenewPeriod_id = new \DateTime() < $graceEnd ? $domain_id : false;
-                        if ($autoRenewPeriod_id) {
-                            $currency = $db->selectValue('SELECT currency FROM registrar WHERE id = ?', [$clid]);
-                            $returnValue = getDomainPrice($db, $domainName, $tld_id, $autoRenewPeriod, 'renew', $clid, $currency);
-                            $price = $returnValue['price'];
-                            
-                            if (!isset($price) || ($returnValue['type'] ?? 'not_found') === 'not_found') {
-                                $this->container->get('flash')->addMessage('error', 'The price, period and currency for such TLD are not declared');
-                                return $response->withHeader('Location', '/domains')->withStatus(302);
-                            }
+                        $db->exec(
+                            "INSERT INTO payment_history (registrar_id, date, description, amount, gateway, gateway_reference)
+                             VALUES (?, CURRENT_TIMESTAMP(3), ?, ?, 'grace_refund', ?)",
+                            [$clid, $description, $charge['credit'], $reference]
+                        );
+                    }
+                    // Even a free transfer ends the previous sponsor's refund eligibility.
+                    if ($command === 'transfer') {
+                        break;
+                    }
+                }
 
-                            if (!creditRegistrarBalance($db, (int)$clid, $price)) {
-                                throw new \RuntimeException('Registrar account does not exist');
-                            }
-                            
-                            $description = "domain name is deleted by the registrar during grace autoRenewPeriod, the registry provides a credit for the cost of the renewal domain $domainName for period $autoRenewPeriod MONTH";
-                            $db->exec(
-                                'INSERT INTO payment_history (registrar_id, date, description, amount) VALUES(?, CURRENT_TIMESTAMP(3), ?, ?)',
-                                [$clid, $description, $price]
+                if ($isImmediateDeletion) {
+                    $hostIds = $db->select(
+                        'SELECT id FROM host WHERE domain_id = ?',
+                        [$domain_id]
+                    );
+
+                    if (is_array($hostIds) && !empty($hostIds)) {
+                        foreach ($hostIds as $host) {
+                            $host_id = $host['id'];
+
+                            // Delete operations
+                            $db->delete(
+                                'host_addr',
+                                [
+                                    'host_id' => $host_id
+                                ]
                             );
-                        }
-                    } elseif ($rgpstatus === 'renewPeriod') {
-                        $graceEnd = (new \DateTime($renewedDate))->modify('+5 days');
-                        $renewPeriod_id = new \DateTime() < $graceEnd ? $domain_id : false;
-                        if ($renewPeriod_id) {
-                            $currency = $db->selectValue('SELECT currency FROM registrar WHERE id = ?', [$clid]);
-                            $returnValue = getDomainPrice($db, $domainName, $tld_id, $renewPeriod, 'renew', $clid, $currency);
-                            $price = $returnValue['price'];
-
-                            if (!isset($price) || ($returnValue['type'] ?? 'not_found') === 'not_found') {
-                                $this->container->get('flash')->addMessage('error', 'The price, period and currency for such TLD are not declared');
-                                return $response->withHeader('Location', '/domains')->withStatus(302);
-                            }
-
-                            if (!creditRegistrarBalance($db, (int)$clid, $price)) {
-                                throw new \RuntimeException('Registrar account does not exist');
-                            }
-                            
-                            $description = "domain name is deleted by the registrar during grace renewPeriod, the registry provides a credit for the cost of the renewal domain $domainName for period $renewPeriod MONTH";
-                            $db->exec(
-                                'INSERT INTO payment_history (registrar_id, date, description, amount) VALUES(?, CURRENT_TIMESTAMP(3), ?, ?)',
-                                [$clid, $description, $price]
-                            );
-                        }
-                    } elseif ($rgpstatus === 'transferPeriod') {
-                        $graceEnd = (new \DateTime($trdate))->modify('+5 days');
-                        $transferPeriod_id = new \DateTime() < $graceEnd ? $domain_id : false;
-                        if ($transferPeriod_id) {
-                            $currency = $db->selectValue('SELECT currency FROM registrar WHERE id = ?', [$clid]);
-                            $returnValue = getDomainPrice($db, $domainName, $tld_id, $transferPeriod, 'renew', $clid, $currency);
-                            $price = $returnValue['price'];
-                            
-                            if (!isset($price) || ($returnValue['type'] ?? 'not_found') === 'not_found') {
-                                $this->container->get('flash')->addMessage('error', 'The price, period and currency for such TLD are not declared');
-                                return $response->withHeader('Location', '/domains')->withStatus(302);
-                            }
-
-                            if (!creditRegistrarBalance($db, (int)$clid, $price)) {
-                                throw new \RuntimeException('Registrar account does not exist');
-                            }
-                            
-                            $description = "domain name is deleted by the registrar during grace transferPeriod, the registry provides a credit for the cost of the transfer domain $domainName for period $transferPeriod MONTH";
-                            $db->exec(
-                                'INSERT INTO payment_history (registrar_id, date, description, amount) VALUES(?, CURRENT_TIMESTAMP(3), ?, ?)',
-                                [$clid, $description, $price]
+                            $db->delete(
+                                'host_status',
+                                [
+                                    'host_id' => $host_id
+                                ]
                             );
                         }
                     }
+
+                    // Delete domain related records
+                    $db->delete(
+                        'domain_contact_map',
+                        [
+                            'domain_id' => $domain_id
+                        ]
+                    );
+                    $db->delete(
+                        'domain_host_map',
+                        [
+                            'domain_id' => $domain_id
+                        ]
+                    );
+                    $db->delete(
+                        envi('DB_DRIVER') === 'pgsql' ? 'domain_authinfo' : 'domain_authInfo',
+                        [
+                            'domain_id' => $domain_id
+                        ]
+                    );
+                    $db->delete(
+                        'domain_status',
+                        [
+                            'domain_id' => $domain_id
+                        ]
+                    );
+                    $db->delete(
+                        'host',
+                        [
+                            'domain_id' => $domain_id
+                        ]
+                    );
+                    $db->delete(
+                        'secdns',
+                        [
+                            'domain_id' => $domain_id
+                        ]
+                    );
+                    $db->delete(
+                        'domain',
+                        [
+                            'id' => $domain_id
+                        ]
+                    );
+
+                    $db->exec(envi('DB_DRIVER') === 'pgsql'
+                        ? 'INSERT INTO statistics (date) VALUES(CURRENT_DATE) ON CONFLICT (date) DO NOTHING'
+                        : 'INSERT IGNORE INTO statistics (date) VALUES(CURRENT_DATE)');
+
+                    $db->exec(
+                        'UPDATE statistics SET deleted_domains = deleted_domains + 1 WHERE date = CURRENT_DATE'
+                    );
                 }
-                    
+
                 $db->commit();
 
                 if ($isImmediateDeletion) {
@@ -3374,11 +3318,6 @@ class DomainsController extends Controller
                         throw new \RuntimeException('The gaining registrar has insufficient funds');
                     }
                     
-                    $db->exec(
-                        'INSERT INTO payment_history (registrar_id, date, description, amount) VALUES (?, CURRENT_TIMESTAMP(3), ?, ?)',
-                        [$reid, "transfer domain $domainName for period $date_add MONTH", "-$price"]
-                    );
-
                     $row = $db->selectRow(
                         'SELECT exdate FROM domain WHERE name = ? LIMIT 1',
                         [$domainName]
@@ -3400,6 +3339,14 @@ class DomainsController extends Controller
                             'amount' => $price
                         ]
                       );
+
+                    $statementId = $db->getlastInsertId(envi('DB_DRIVER') === 'pgsql' ? 'statement_id_seq' : null);
+                    $reference = "$domain_id:$currency:$statementId";
+                    $db->exec(
+                        "INSERT INTO payment_history (registrar_id, date, description, amount, gateway, gateway_reference)
+                         VALUES (?, CURRENT_TIMESTAMP(3), ?, ?, 'domain_charge', ?)",
+                        [$reid, "transfer domain $domainName for period $date_add MONTH", -$price, $reference]
+                    );
 
                     $db->exec(envi('DB_DRIVER') === 'pgsql'
                         ? 'INSERT INTO statistics (date) VALUES(CURRENT_DATE) ON CONFLICT (date) DO NOTHING'

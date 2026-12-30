@@ -260,9 +260,9 @@ function processDomainDelete($conn, $db, $xml, $clid, $database_type, $trans) {
             sendEppError($conn, $db, 2003, 'Missing launch phase or application ID', $clTRID, $trans);
             return;
         }
-        $stmt = $db->prepare('SELECT id, tldid, registrant, crdate, exdate, clid, crid, upid, trdate, trstatus, reid, redate, acid, acdate, rgpstatus, addPeriod AS "addPeriod", autoRenewPeriod AS "autoRenewPeriod", renewPeriod AS "renewPeriod", renewedDate AS "renewedDate", transferPeriod AS "transferPeriod" FROM application WHERE name = :name AND phase_type = :phase AND application_id = :applicationID LIMIT 1');
+        $stmt = $db->prepare('SELECT id, clid, NULL AS rgpstatus FROM application WHERE name = :name AND phase_type = :phase AND application_id = :applicationID LIMIT 1');
     } else {
-        $stmt = $db->prepare('SELECT id, tldid, registrant, crdate, exdate, clid, crid, upid, trdate, trstatus, reid, redate, acid, acdate, rgpstatus, addPeriod AS "addPeriod", autoRenewPeriod AS "autoRenewPeriod", renewPeriod AS "renewPeriod", renewedDate AS "renewedDate", transferPeriod AS "transferPeriod" FROM domain WHERE name = :name LIMIT 1');
+        $stmt = $db->prepare('SELECT id, clid, rgpstatus FROM domain WHERE name = :name LIMIT 1');
     }
     $stmt->execute(isset($launch_delete)
         ? [':name' => $domainName, ':phase' => $phaseType, ':applicationID' => $applicationID]
@@ -276,25 +276,8 @@ function processDomainDelete($conn, $db, $xml, $clid, $database_type, $trans) {
     }
 
     $domain_id = $result['id'];
-    $tldid = $result['tldid'];
-    $registrant = $result['registrant'];
-    $crdate = $result['crdate'];
-    $exdate = $result['exdate'];
     $registrar_id_domain = $result['clid'];
-    $crid = $result['crid'];
-    $upid = $result['upid'];
-    $trdate = $result['trdate'];
-    $trstatus = $result['trstatus'];
-    $reid = $result['reid'];
-    $redate = $result['redate'];
-    $acid = $result['acid'];
-    $acdate = $result['acdate'];
     $rgpstatus = $result['rgpstatus'];
-    $addPeriod = $result['addPeriod'];
-    $autoRenewPeriod = $result['autoRenewPeriod'];
-    $renewPeriod = $result['renewPeriod'];
-    $renewedDate = $result['renewedDate'];
-    $transferPeriod = $result['transferPeriod'];
 
     $stmt = $db->prepare("SELECT id, currency FROM registrar WHERE clid = :clid LIMIT 1");
     $stmt->bindParam(':clid', $clid, PDO::PARAM_STR);
@@ -369,15 +352,17 @@ function processDomainDelete($conn, $db, $xml, $clid, $database_type, $trans) {
         try {
             $db->beginTransaction();
 
-            $stmt = $db->prepare("SELECT rgpstatus FROM domain WHERE id = ? AND clid = ? FOR UPDATE");
+            $stmt = $db->prepare("SELECT crdate, trdate, rgpresTime AS restored, rgpstatus, CURRENT_TIMESTAMP(3) AS deleted_at FROM domain WHERE id = ? AND clid = ? FOR UPDATE");
             $stmt->execute([$domain_id, $clid]);
-            if ($stmt->fetchColumn() !== $rgpstatus) {
+            $domain = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$domain || $domain['rgpstatus'] !== $rgpstatus) {
                 $db->rollBack();
                 sendEppError($conn, $db, 2304, 'Domain state changed before deletion', $clTRID, $trans);
                 return;
             }
 
-            $isImmediateDeletion = $rgpstatus === 'addPeriod' && new DateTime() < (new DateTime($crdate))->modify('+5 days');
+            $now = new \DateTimeImmutable($domain['deleted_at']);
+            $isImmediateDeletion = $domain['rgpstatus'] === 'addPeriod' && $now < (new \DateTimeImmutable($domain['crdate']))->modify('+5 days');
             $stmt = $db->prepare("SELECT status FROM domain_status WHERE domain_id = ? FOR UPDATE");
             $stmt->execute([$domain_id]);
             foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $status) {
@@ -410,137 +395,99 @@ function processDomainDelete($conn, $db, $xml, $clid, $database_type, $trans) {
             $stmt = $db->prepare("INSERT INTO domain_status (domain_id, status) VALUES(?, 'pendingDelete')");
             $stmt->execute([$domain_id]);
 
-            if ($rgpstatus) {
-                if ($rgpstatus === 'addPeriod') {
-                    if ($isImmediateDeletion) {
-                        $returnValue = getDomainPrice($db, $domainName, $tldid, $addPeriod, 'create', $clid, $currency);
-                        $price = $returnValue['price'];
-                
-                        if (!isset($price)) {
-                            $db->rollBack();
-                            sendEppError($conn, $db, 2400, 'The price, period and currency for such TLD are not declared', $clTRID, $trans);
-                            return;
-                        }
+            // Only linked debits identify the registration, currency and original statement.
+            $prefix = "$domain_id:$currency:";
+            $since = max($now->modify('-45 days')->format('Y-m-d H:i:s.v'), $domain['trdate'], $domain['restored']);
 
-                        // Update registrar
-                        $stmt = $db->prepare("UPDATE registrar SET accountBalance = (accountBalance + ?) WHERE id = ?");
-                        $stmt->execute([$price, $clid]);
+            $stmt = $db->prepare(
+                "SELECT p.gateway_reference, -p.amount AS credit, p.date, r.id AS refunded
+                 FROM payment_history p
+                 LEFT JOIN payment_history r ON r.gateway = 'grace_refund' AND r.gateway_reference = p.gateway_reference
+                 WHERE p.gateway = 'domain_charge' AND p.gateway_reference LIKE ? AND p.registrar_id = ? AND p.date >= ?
+                 ORDER BY p.id DESC"
+            );
+            $stmt->execute([$prefix . '%', $clid, $since]);
+            $charges = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            if (!$charges && in_array($domain['rgpstatus'], ['addPeriod', 'renewPeriod', 'autoRenewPeriod', 'transferPeriod'], true)) {
+                error_log("Review grace credit for domain ID $domain_id, registrar ID $clid. No linked charge found.");
+            }
 
-                        // Insert into payment_history
-                        $description = "domain name is deleted by the registrar during grace addPeriod, the registry provides a credit for the cost of the registration domain $domainName for period $addPeriod MONTH";
-                        $stmt = $db->prepare("INSERT INTO payment_history (registrar_id, date, description, amount) VALUES(?, CURRENT_TIMESTAMP(3), ?, ?)");
-                        $stmt->execute([$clid, $description, $price]);
+            $fromColumn = $database_type === 'pgsql' ? '"fromS"' : 'fromS';
+            $lookup = $db->prepare(
+                "SELECT command, $fromColumn AS start_date FROM statement
+                 WHERE id = ? AND registrar_id = ? AND amount = ? AND LOWER(domain_name) = LOWER(?)"
+            );
+            foreach ($charges as $charge) {
+                $reference = $charge['gateway_reference'];
+                $lookup->execute([substr($reference, strlen($prefix)), $clid, $charge['credit'], $domainName]);
+                $statement = $lookup->fetch(PDO::FETCH_ASSOC);
+                if (!$statement) {
+                    throw new \RuntimeException('Domain charge does not match its statement');
+                }
 
-                        // Fetch host ids
-                        $stmt = $db->prepare("SELECT id FROM host WHERE domain_id = ?");
-                        $stmt->execute([$domain_id]);
-
-                        while ($host_id = $stmt->fetchColumn()) {
-                            $db->exec("DELETE FROM host_addr WHERE host_id = $host_id");
-                            $db->exec("DELETE FROM host_status WHERE host_id = $host_id");
-                        }
-                        $stmt->closeCursor();
-
-                        // Delete domain related records
-                        $db->exec("DELETE FROM domain_contact_map WHERE domain_id = $domain_id");
-                        $db->exec("DELETE FROM domain_host_map WHERE domain_id = $domain_id");
-                        $db->exec("DELETE FROM domain_authInfo WHERE domain_id = $domain_id");
-                        $db->exec("DELETE FROM domain_status WHERE domain_id = $domain_id");
-                        $db->exec("DELETE FROM secdns WHERE domain_id = $domain_id");
-                        $db->exec("DELETE FROM host WHERE domain_id = $domain_id");
-
-                        $stmt = $db->prepare("DELETE FROM domain WHERE id = ?");
-                        $stmt->execute([$domain_id]);
-
-                        if ($stmt->errorCode() != "00000") {
-                            $db->rollBack();
-                            sendEppError($conn, $db, 2400, 'The domain name has not been deleted, it has something to do with other objects', $clTRID, $trans);
-                            return;
-                        }
-
-                        // Handle statistics
-                        $statisticsInsert = $database_type === 'pgsql'
-                            ? 'INSERT INTO statistics (date) VALUES(CURRENT_DATE) ON CONFLICT (date) DO NOTHING'
-                            : 'INSERT IGNORE INTO statistics (date) VALUES(CURRENT_DATE)';
-                        $db->exec($statisticsInsert);
-                
-                        $db->exec("UPDATE statistics SET deleted_domains = deleted_domains + 1 WHERE date = CURRENT_DATE");
-                    }
-                } elseif ($rgpstatus === 'autoRenewPeriod') {
-                    $graceEnd = (new DateTime($renewedDate))->modify('+45 days');
-                    $autoRenewPeriod_id = new DateTime() < $graceEnd ? $domain_id : false;
-
-                    if ($autoRenewPeriod_id) {
-                        $returnValue = getDomainPrice($db, $domainName, $tldid, $autoRenewPeriod, 'renew', $clid, $currency);
-                        $price = $returnValue['price'];
-
-                        if (!isset($price)) {
-                            $db->rollBack();
-                            sendEppError($conn, $db, 2400, 'The price, period and currency for such TLD are not declared', $clTRID, $trans);
-                            return;
-                        }
-
-                        // Update registrar
-                        $stmt = $db->prepare("UPDATE registrar SET accountBalance = (accountBalance + ?) WHERE id = ?");
-                        $stmt->execute([$price, $clid]);
-
-                        // Insert into payment_history
-                        $description = "domain name is deleted by the registrar during grace autoRenewPeriod, the registry provides a credit for the cost of the renewal domain $domainName for period $autoRenewPeriod MONTH";
-                        $stmt = $db->prepare("INSERT INTO payment_history (registrar_id, date, description, amount) VALUES(?, CURRENT_TIMESTAMP(3), ?, ?)");
-                        $stmt->execute([$clid, $description, $price]);
-                    }
-                } elseif ($rgpstatus === 'renewPeriod') {
-                    $graceEnd = (new DateTime($renewedDate))->modify('+5 days');
-                    $renewPeriod_id = new DateTime() < $graceEnd ? $domain_id : false;
-
-                    if ($renewPeriod_id) {
-                        $returnValue = getDomainPrice($db, $domainName, $tldid, $renewPeriod, 'renew', $clid, $currency);
-                        $price = $returnValue['price'];
-
-                        if (!isset($price)) {
-                            $db->rollBack();
-                            sendEppError($conn, $db, 2400, 'The price, period and currency for such TLD are not declared', $clTRID, $trans);
-                            return;
-                        }
-
-                        // Update registrar
-                        $stmt = $db->prepare("UPDATE registrar SET accountBalance = (accountBalance + ?) WHERE id = ?");
-                        $stmt->execute([$price, $clid]);
-
-                        // Insert into payment_history
-                        $description = "domain name is deleted by the registrar during grace renewPeriod, the registry provides a credit for the cost of the renewal domain $domainName for period $renewPeriod MONTH";
-                        $stmt = $db->prepare("INSERT INTO payment_history (registrar_id, date, description, amount) VALUES(?, CURRENT_TIMESTAMP(3), ?, ?)");
-                        $stmt->execute([$clid, $description, $price]);
-                    }
-                } elseif ($rgpstatus === 'transferPeriod') {
-                    $graceEnd = (new DateTime($trdate))->modify('+5 days');
-                    $transferPeriod_id = new DateTime() < $graceEnd ? $domain_id : false;
-
-                    if ($transferPeriod_id) {
-                        // Return money if a transfer was also a renew
-                        if ($transferPeriod > 0) {
-                            $returnValue = getDomainPrice($db, $domainName, $tldid, $transferPeriod, 'renew', $clid, $currency);
-                            $price = $returnValue['price'];
-
-                            if (!isset($price)) {
-                                $db->rollBack();
-                                sendEppError($conn, $db, 2400, 'The price, period and currency for such TLD are not declared', $clTRID, $trans);
-                                return;
-                            }
-
-                            // Update registrar
-                            $stmt = $db->prepare("UPDATE registrar SET accountBalance = (accountBalance + ?) WHERE id = ?");
-                            $stmt->execute([$price, $clid]);
-
-                            // Insert into payment_history
-                            $description = "domain name is deleted by the registrar during grace transferPeriod, the registry provides a credit for the cost of the transfer domain $domainName for period $transferPeriod MONTH";
-                            $stmt = $db->prepare("INSERT INTO payment_history (registrar_id, date, description, amount) VALUES(?, CURRENT_TIMESTAMP(3), ?, ?)");
-                            $stmt->execute([$clid, $description, $price]);
-                        }
-                    }
+                $command = $statement['command'];
+                $start = match ($command) {
+                    'create' => $domain['crdate'],
+                    'transfer' => $domain['trdate'],
+                    'autoRenew' => $statement['start_date'],
+                    'renew' => $charge['date'],
+                    default => null,
+                };
+                $period = $command === 'autoRenew' ? '+45 days' : '+5 days';
+                if ($start && !$charge['refunded'] && $charge['credit'] > 0
+                    && $now < (new \DateTimeImmutable($start))->modify($period)) {
+                    $description = "The registry provides a credit for the $command fee for domain $domainName during the grace period.";
+                    $stmt = $db->prepare("UPDATE registrar SET accountBalance = accountBalance + ? WHERE id = ?");
+                    $stmt->execute([$charge['credit'], $clid]);
+                    $stmt = $db->prepare(
+                        "INSERT INTO payment_history (registrar_id, date, description, amount, gateway, gateway_reference)
+                         VALUES (?, CURRENT_TIMESTAMP(3), ?, ?, 'grace_refund', ?)"
+                    );
+                    $stmt->execute([$clid, $description, $charge['credit'], $reference]);
+                }
+                // Even a free transfer ends the previous sponsor's refund eligibility.
+                if ($command === 'transfer') {
+                    break;
                 }
             }
-        
+
+            if ($isImmediateDeletion) {
+                // Fetch host ids
+                $stmt = $db->prepare("SELECT id FROM host WHERE domain_id = ?");
+                $stmt->execute([$domain_id]);
+
+                while ($host_id = $stmt->fetchColumn()) {
+                    $db->exec("DELETE FROM host_addr WHERE host_id = $host_id");
+                    $db->exec("DELETE FROM host_status WHERE host_id = $host_id");
+                }
+                $stmt->closeCursor();
+
+                // Delete domain related records
+                $db->exec("DELETE FROM domain_contact_map WHERE domain_id = $domain_id");
+                $db->exec("DELETE FROM domain_host_map WHERE domain_id = $domain_id");
+                $db->exec("DELETE FROM domain_authInfo WHERE domain_id = $domain_id");
+                $db->exec("DELETE FROM domain_status WHERE domain_id = $domain_id");
+                $db->exec("DELETE FROM secdns WHERE domain_id = $domain_id");
+                $db->exec("DELETE FROM host WHERE domain_id = $domain_id");
+
+                $stmt = $db->prepare("DELETE FROM domain WHERE id = ?");
+                $stmt->execute([$domain_id]);
+
+                if ($stmt->errorCode() != "00000") {
+                    $db->rollBack();
+                    sendEppError($conn, $db, 2400, 'The domain name has not been deleted, it has something to do with other objects', $clTRID, $trans);
+                    return;
+                }
+
+                // Handle statistics
+                $statisticsInsert = $database_type === 'pgsql'
+                    ? 'INSERT INTO statistics (date) VALUES(CURRENT_DATE) ON CONFLICT (date) DO NOTHING'
+                    : 'INSERT IGNORE INTO statistics (date) VALUES(CURRENT_DATE)';
+                $db->exec($statisticsInsert);
+
+                $db->exec("UPDATE statistics SET deleted_domains = deleted_domains + 1 WHERE date = CURRENT_DATE");
+            }
+
             $db->commit();
         } catch (Throwable $e) {
             if ($db->inTransaction()) {

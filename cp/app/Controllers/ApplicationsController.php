@@ -1504,11 +1504,6 @@ class ApplicationsController extends Controller
                         throw new \RuntimeException('Low credit: minimum threshold reached');
                     }
 
-                    $db->exec(
-                        'INSERT INTO payment_history (registrar_id, date, description, amount) VALUES (?, CURRENT_TIMESTAMP(3), ?, ?)',
-                        [$clid, "create domain $domainName for period $date_add MONTH", "-$price"]
-                    );
-
                     $row = $db->selectRow(
                         'SELECT crdate, exdate FROM domain WHERE name = ? LIMIT 1',
                         [$domainName]
@@ -1532,6 +1527,14 @@ class ApplicationsController extends Controller
                         ]
                     );
                     
+                    $statementId = $db->getlastInsertId(envi('DB_DRIVER') === 'pgsql' ? 'statement_id_seq' : null);
+                    $reference = "$domain_id:$currency:$statementId";
+                    $db->exec(
+                        "INSERT INTO payment_history (registrar_id, date, description, amount, gateway, gateway_reference)
+                         VALUES (?, CURRENT_TIMESTAMP(3), ?, ?, 'domain_charge', ?)",
+                        [$clid, "create domain $domainName for period $date_add MONTH", -$price, $reference]
+                    );
+
                     $host_map_id = $db->select(
                         'SELECT host_id FROM application_host_map WHERE domain_id = ?',
                         [$application_id]

@@ -248,23 +248,20 @@ function processDomainRenew($conn, $db, $xml, $clid, $database_type, $trans) {
                 return;
             }
 
-            $description = "renew domain $domainName for period $date_add MONTH";
-            $stmt = $db->prepare(
-                'INSERT INTO payment_history (registrar_id, date, description, amount)
-                 VALUES (:registrar_id, CURRENT_TIMESTAMP(3), :description, :amount)'
-            );
-            $stmt->execute([
-                ':registrar_id' => $clid,
-                ':description' => $description,
-                ':amount' => -$price,
-            ]);
-
             $stmt = $db->prepare(
                 "INSERT INTO statement
                  (registrar_id, date, command, domain_name, length_in_months, $statementPeriodColumns, amount)
                  VALUES (?, CURRENT_TIMESTAMP(3), ?, ?, ?, ?, ?, ?)"
             );
             $stmt->execute([$clid, 'renew', $domainName, $date_add, $from, $newExdate, $price]);
+
+            $statementId = $db->lastInsertId($database_type === 'pgsql' ? 'statement_id_seq' : null);
+            $reference = "{$lockedDomain['id']}:{$account['currency']}:$statementId";
+            $payment = $db->prepare(
+                "INSERT INTO payment_history (registrar_id, date, description, amount, gateway, gateway_reference)
+                 VALUES (?, CURRENT_TIMESTAMP(3), ?, ?, 'domain_charge', ?)"
+            );
+            $payment->execute([$clid, "renew domain $domainName for period $date_add MONTH", -$price, $reference]);
 
             $statisticsInsert = $database_type === 'pgsql'
                 ? 'INSERT INTO statistics (date) VALUES(CURRENT_DATE) ON CONFLICT (date) DO NOTHING'
