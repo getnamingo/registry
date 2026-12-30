@@ -251,6 +251,55 @@ class SystemController extends Controller
         return view($response,'admin/system/listTlds.twig');
     }
     
+    private function importPremiumNames(Request $request, $db, int $tldId): ?string
+    {
+        $file = $request->getUploadedFiles()['premiumNamesFile'] ?? null;
+        if (is_array($file)) {
+            return 'Upload a single premium names CSV file';
+        }
+        if ($file === null || $file->getError() === UPLOAD_ERR_NO_FILE) {
+            return null;
+        }
+        if ($file->getError() !== UPLOAD_ERR_OK) {
+            return 'Upload failed with error code ' . $file->getError();
+        }
+        if (strtolower(pathinfo((string)$file->getClientFilename(), PATHINFO_EXTENSION)) !== 'csv'
+            || !in_array($file->getClientMediaType(), ['text/csv', 'text/plain', 'application/vnd.ms-excel'], true)
+            || $file->getSize() > 5 * 1024 * 1024) {
+            return 'Invalid file type or size';
+        }
+
+        $stream = $file->getStream()->detach();
+        if (!is_resource($stream)) {
+            return 'Cannot read premium names CSV file';
+        }
+        if (fread($stream, 3) !== "\xEF\xBB\xBF") {
+            rewind($stream);
+        }
+        while (($row = fgetcsv($stream, escape: '')) !== false) {
+            if ($row === [null]) {
+                continue;
+            }
+            if (count($row) !== 2 || trim($row[0]) === '' || trim($row[1]) === '') {
+                return 'Each premium names row must contain a domain and a category';
+            }
+            $domainName = trim($row[0]);
+            $categoryName = trim($row[1]);
+            $categoryId = $db->selectValue('SELECT category_id FROM premium_domain_categories WHERE category_name = ?', [$categoryName]);
+            if (!$categoryId) {
+                return 'Premium names category ' . $categoryName . ' not found';
+            }
+
+            $pricingId = $db->selectValue('SELECT id FROM premium_domain_pricing WHERE domain_name = ? AND tld_id = ?', [$domainName, $tldId]);
+            if ($pricingId) {
+                $db->update('premium_domain_pricing', ['category_id' => $categoryId], ['id' => $pricingId]);
+            } else {
+                $db->insert('premium_domain_pricing', ['domain_name' => $domainName, 'tld_id' => $tldId, 'category_id' => $categoryId]);
+            }
+        }
+        return null;
+    }
+
     public function createTld(Request $request, Response $response)
     {
         if ($_SESSION["auth_roles"] != 0) {
@@ -314,7 +363,6 @@ class SystemController extends Controller
                 'transferm108' => v::numericVal()->between(0.00, 9999999.99, true),
                 'transferm120' => v::numericVal()->between(0.00, 9999999.99, true),
                 'restorePrice' => v::numericVal()->between(0.00, 9999999.99, true),
-                'premiumNamesFile' => v::optional(v::file()->mimetype('text/csv')->size(5 * 1024 * 1024)),
                 'categoryPrice1' => v::optional(v::numericVal()->between(0.00, 9999999.99, true)),
                 'categoryPrice2' => v::optional(v::numericVal()->between(0.00, 9999999.99, true)),
                 'categoryPrice3' => v::optional(v::numericVal()->between(0.00, 9999999.99, true)),
@@ -516,54 +564,15 @@ class SystemController extends Controller
                     }
                 }
 
-                $uploadedFiles = $request->getUploadedFiles();
-
-                if (!empty($uploadedFiles['premiumNamesFile'])) {
-                    $file = $uploadedFiles['premiumNamesFile'];
-
-                    // Check if the upload was successful
-                    if ($file->getError() !== UPLOAD_ERR_OK) {
-                        $this->container->get('flash')->addMessage('error', 'Upload failed with error code ' . $file->getError());
-                        return $response->withHeader('Location', '/registry/tld/create')->withStatus(302);
-                    }
-
-                    // Validate file type and size
-                    if ($file->getClientMediaType() !== 'text/csv' || $file->getSize() > 5 * 1024 * 1024) {
-                        $this->container->get('flash')->addMessage('error', 'Invalid file type or size');
-                        return $response->withHeader('Location', '/registry/tld/create')->withStatus(302);
-                    }
-
-                    // Process the CSV file
-                    $stream = $file->getStream();
-                    $csvContent = $stream->getContents();
-
-                    $lines = explode(PHP_EOL, $csvContent);
-                    foreach ($lines as $line) {
-                        $data = str_getcsv($line);
-                        if (count($data) >= 2) {
-                            $domainName = $data[0];
-                            $categoryName = $data[1];
-
-                            // Find the category ID
-                            $categoryId = $db->selectValue('SELECT category_id FROM premium_domain_categories WHERE category_name = ?', [$categoryName]);
-
-                            if ($categoryId) {
-                                $pricingId = $db->selectValue('SELECT id FROM premium_domain_pricing WHERE domain_name = ? AND tld_id = ?', [$domainName, $tld_id]);
-                                if ($pricingId) {
-                                    $db->update('premium_domain_pricing', ['category_id' => $categoryId], ['id' => $pricingId]);
-                                } else {
-                                    $db->insert('premium_domain_pricing', ['domain_name' => $domainName, 'tld_id' => $tld_id, 'category_id' => $categoryId]);
-                                }
-                            } else {
-                                $this->container->get('flash')->addMessage('error', 'Premium names category ' . $categoryName . ' not found');
-                                return $response->withHeader('Location', '/registry/tld/create')->withStatus(302);
-                            }
-                        }
-                    }
+                $error = $this->importPremiumNames($request, $db, $tld_id);
+                if ($error !== null) {
+                    $db->rollBack();
+                    $this->container->get('flash')->addMessage('error', $error);
+                    return $response->withHeader('Location', '/registry/tld/create')->withStatus(302);
                 }
 
                 $db->commit();
-            } catch (Exception $e) {
+            } catch (\Exception $e) {
                 $db->rollBack();
                 $this->container->get('flash')->addMessage('error', 'Database failure: ' . $e->getMessage());
                 return $response->withHeader('Location', '/registry/tld/create')->withStatus(302);
@@ -655,7 +664,6 @@ class SystemController extends Controller
                     'transferm108' => v::numericVal()->between(0.00, 9999999.99, true),
                     'transferm120' => v::numericVal()->between(0.00, 9999999.99, true),
                     'restorePrice' => v::numericVal()->between(0.00, 9999999.99, true),
-                    'premiumNamesFile' => v::optional(v::file()->mimetype('text/csv')->size(5 * 1024 * 1024)),
                     'categoryPrice1' => v::optional(v::numericVal()->between(0.00, 9999999.99, true)),
                     'categoryPrice2' => v::optional(v::numericVal()->between(0.00, 9999999.99, true)),
                     'categoryPrice3' => v::optional(v::numericVal()->between(0.00, 9999999.99, true)),
@@ -831,50 +839,11 @@ class SystemController extends Controller
                         }
                     }
 
-                    $uploadedFiles = $request->getUploadedFiles();
-
-                    if (!empty($uploadedFiles['premiumNamesFile'])) {
-                        $file = $uploadedFiles['premiumNamesFile'];
-
-                        // Check if the upload was successful
-                        if ($file->getError() !== UPLOAD_ERR_OK) {
-                            $this->container->get('flash')->addMessage('error', 'Upload failed with error code ' . $file->getError());
-                            return $response->withHeader('Location', '/registry/tld/'.$tld_extension)->withStatus(302);
-                        }
-
-                        // Validate file type and size
-                        if ($file->getClientMediaType() !== 'text/csv' || $file->getSize() > 5 * 1024 * 1024) {
-                            $this->container->get('flash')->addMessage('error', 'Invalid file type or size');
-                            return $response->withHeader('Location', '/registry/tld/'.$tld_extension)->withStatus(302);
-                        }
-
-                        // Process the CSV file
-                        $stream = $file->getStream();
-                        $csvContent = $stream->getContents();
-
-                        $lines = explode(PHP_EOL, $csvContent);
-                        foreach ($lines as $line) {
-                            $data = str_getcsv($line);
-                            if (count($data) >= 2) {
-                                $domainName = $data[0];
-                                $categoryName = $data[1];
-
-                                // Find the category ID
-                                $categoryId = $db->selectValue('SELECT category_id FROM premium_domain_categories WHERE category_name = ?', [$categoryName]);
-
-                                if ($categoryId) {
-                                    $pricingId = $db->selectValue('SELECT id FROM premium_domain_pricing WHERE domain_name = ? AND tld_id = ?', [$domainName, $tld_id]);
-                                    if ($pricingId) {
-                                        $db->update('premium_domain_pricing', ['category_id' => $categoryId], ['id' => $pricingId]);
-                                    } else {
-                                        $db->insert('premium_domain_pricing', ['domain_name' => $domainName, 'tld_id' => $tld_id, 'category_id' => $categoryId]);
-                                    }
-                                } else {
-                                    $this->container->get('flash')->addMessage('error', 'Premium names category ' . $categoryName . ' not found');
-                                    return $response->withHeader('Location', '/registry/tld/'.$tld_extension)->withStatus(302);
-                                }
-                            }
-                        }
+                    $error = $this->importPremiumNames($request, $db, $tld_id);
+                    if ($error !== null) {
+                        $db->rollBack();
+                        $this->container->get('flash')->addMessage('error', $error);
+                        return $response->withHeader('Location', '/registry/tld/'.$tld_extension)->withStatus(302);
                     }
 
                     $db->commit();
@@ -900,7 +869,7 @@ class SystemController extends Controller
 
                     $this->container->get('flash')->addMessage('success', 'TLD ' . $tld_extension . ' has been updated successfully');
                     return $response->withHeader('Location', '/registry/tld/'.$tld_extension)->withStatus(302);
-                } catch (Exception $e) {
+                } catch (\Exception $e) {
                     $db->rollBack();
                     $this->container->get('flash')->addMessage('error', 'Database failure: ' . $e->getMessage());
                     return $response->withHeader('Location', '/registry/tld/'.$tld_extension)->withStatus(302);

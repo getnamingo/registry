@@ -880,15 +880,19 @@ class EppWriter {
                     $writer->writeAttribute('xmlns:fee', 'urn:ietf:params:xml:ns:epp:fee-1.0');
 
                     $writer->writeElement('fee:currency', $resp['fee_currency']);
-                    foreach ($resp['fees'] as $fees) {
+                    foreach ($resp['fees'] as ['class' => $class, 'commands' => $fees]) {
                         $available = !in_array(0, array_column($fees, 'avail'), true);
                         $writer->startElement('fee:cd');
                         $writer->writeAttribute('avail', $available ? 1 : 0);
                         $writer->writeElement('fee:objID', $fees[0]['name']);
                         if ($available) {
+                            if ($class !== null) {
+                                $writer->writeElement('fee:class', $class);
+                            }
                             foreach ($fees as $fee) {
                                 $writer->startElement('fee:command');
                                 $writer->writeAttribute('name', $fee['command']);
+                                $writer->writeAttribute('standard', (int)$fee['standard']);
                                 if ($fee['command'] !== 'restore') {
                                     $writer->startElement('fee:period');
                                     $writer->writeAttribute('unit', $fee['period_unit']);

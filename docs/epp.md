@@ -895,6 +895,8 @@ For detailed protocol specifications, refer to the linked RFCs and the correspon
 
 #### 4.1. Domain Check
 
+For RFC 8748 fee checks, Namingo returns `fee:class` as `standard`, `premium` or `promotion` for priced create, renew and transfer requests. Each `fee:command` marks the default fee with `standard="1"` and premium or promotional fees with `standard="0"`. Restore uses the configured restore fee and does not determine the domain's class.
+
 **Standard request:**
 
 ```xml

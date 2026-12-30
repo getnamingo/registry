@@ -37,7 +37,7 @@
           <div class="container-xl">
             <div class="col-12">
             {% include 'partials/flash.twig' %}
-              <form action="/registry/tld/create" method="post" autocomplete="off">
+              <form action="/registry/tld/create" method="post" enctype="multipart/form-data" autocomplete="off">
               {{ csrf.field | raw }}
                 <div class="card mb-3">
                   <div class="card-header">

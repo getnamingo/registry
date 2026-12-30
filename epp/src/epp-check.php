@@ -388,22 +388,24 @@ function processDomainCheck($conn, $db, $xml, $trans, $clid) {
             if ($fee_check !== null) {
                 $commands = $fee_check->children('urn:ietf:params:xml:ns:epp:fee-1.0')->command;
                 $feeResponses = [];
+                $feeClass = null;
                 $parts = extractDomainAndTLD($domainName);
                 $stmt = $db->prepare('SELECT id FROM domain_tld WHERE tld = ? LIMIT 1');
                 $stmt->execute(['.' . $parts['tld']]);
                 $tld_id = $stmt->fetchColumn();
                 $stmt->closeCursor();
                 foreach ($commands as $command) {
-                    $name = (string)$command['name'];
+                    $attributes = $command->attributes();
+                    $name = (string)($attributes['name'] ?? '');
                     if (!in_array($name, ['create', 'renew', 'transfer', 'restore', 'delete', 'update'], true) ||
-                        isset($command['phase']) || isset($command['subphase'])) {
+                        isset($attributes['phase']) || isset($attributes['subphase'])) {
                         sendEppError($conn, $db, 2004, 'Unsupported fee command or phase', $clTRID, $trans);
                         return;
                     }
 
                     $feePeriod = $command->children('urn:ietf:params:xml:ns:epp:fee-1.0')->period;
                     $period = count($feePeriod) ? (int)$feePeriod : 1;
-                    $unit = count($feePeriod) ? (string)$feePeriod['unit'] : 'y';
+                    $unit = count($feePeriod) ? (string)($feePeriod->attributes()['unit'] ?? '') : 'y';
                     if ($period < 1 || $period > 99 || !in_array($unit, ['y', 'm'], true)) {
                         sendEppError($conn, $db, 2004, 'Invalid fee period', $clTRID, $trans);
                         return;
@@ -418,17 +420,19 @@ function processDomainCheck($conn, $db, $xml, $trans, $clid) {
                                 getClid($db, $clid), $feeCurrency);
                             if (($quote['type'] ?? 'not_found') !== 'not_found') {
                                 $price = $quote['price'];
+                                $feeClass = $quote['type'] === 'regular' ? 'standard' : $quote['type'];
                             }
                         }
                     }
                     $feeResponses[] = [
                         'command' => $name, 'period' => $period, 'period_unit' => $unit,
+                        'standard' => $name === 'restore' || $feeClass === 'standard',
                         'avail' => $price !== null ? 1 : 0,
                         'fee' => $price, 'name' => $domainName,
                         'reason' => $price === null ? 'Fee unavailable for this command or period' : null,
                     ];
                 }
-                $fees[] = $feeResponses;
+                $fees[] = ['class' => $feeClass, 'commands' => $feeResponses];
             }
         }
 
