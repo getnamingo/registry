@@ -389,6 +389,17 @@ function processDomainDelete($conn, $db, $xml, $clid, $database_type, $trans) {
                 }
             }
 
+            $stmt = $db->prepare(
+                "SELECT 1 FROM host h JOIN domain_host_map m ON m.host_id = h.id
+                 WHERE h.domain_id = ? AND m.domain_id <> h.domain_id LIMIT 1 FOR UPDATE"
+            );
+            $stmt->execute([$domain_id]);
+            if ($stmt->fetchColumn()) {
+                $db->rollBack();
+                sendEppError($conn, $db, 2305, 'A subordinate host is used by another domain', $clTRID, $trans);
+                return;
+            }
+
             $stmt = $db->prepare("DELETE FROM domain_status WHERE domain_id = ? AND status NOT LIKE 'server%'");
             $stmt->execute([$domain_id]);
 
@@ -427,7 +438,6 @@ function processDomainDelete($conn, $db, $xml, $clid, $database_type, $trans) {
                         while ($host_id = $stmt->fetchColumn()) {
                             $db->exec("DELETE FROM host_addr WHERE host_id = $host_id");
                             $db->exec("DELETE FROM host_status WHERE host_id = $host_id");
-                            $db->exec("DELETE FROM domain_host_map WHERE host_id = $host_id");
                         }
                         $stmt->closeCursor();
 
