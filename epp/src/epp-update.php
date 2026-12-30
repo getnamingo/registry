@@ -1251,7 +1251,7 @@ function processDomainUpdate($conn, $db, $xml, $clid, $database_type, $trans, in
 
     $domain_id = $row['id'];
     
-    if ($launch_extension_enabled && isset($launch_update)) {
+    if (isset($launch_update) && $launch_extension_enabled) {
         $phase = (string) $launch_update->xpath('launch:phase')[0];
         $applicationID = (string) $launch_update->xpath('launch:applicationID')[0];
 
@@ -1284,8 +1284,9 @@ function processDomainUpdate($conn, $db, $xml, $clid, $database_type, $trans, in
     $stmt = $db->prepare("SELECT status FROM domain_status WHERE domain_id = ?");
     $stmt->execute([$row['id']]);
     while ($status = $stmt->fetchColumn()) {
-        if (strpos($status, 'serverUpdateProhibited') !== false || strpos($status, 'pendingTransfer') !== false) {
-            sendEppError($conn, $db, 2304, 'It has a serverUpdateProhibited or pendingUpdate status that does not allow modification, first change the status and then update', $clTRID, $trans);
+        if (in_array($status, ['serverUpdateProhibited', 'pendingTransfer'], true)
+            || ($status === 'pendingDelete' && !isset($rgp_update))) {
+            sendEppError($conn, $db, 2304, 'Domain status does not allow this update', $clTRID, $trans);
             return;
         }
     }
@@ -2011,6 +2012,10 @@ function processDomainUpdate($conn, $db, $xml, $clid, $database_type, $trans, in
                 sendEppError($conn, $db, 2400, 'Database error', $clTRID, $trans);
                 return;
             }
+        }
+
+        if ($status_list) {
+            $db->prepare("DELETE FROM domain_status WHERE domain_id = ? AND status = 'ok'")->execute([$domain_id]);
         }
 
         foreach ($status_list as $node) {

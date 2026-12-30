@@ -1509,7 +1509,7 @@ class DomainsController extends Controller
 
             foreach ($results as $row) {
                 $status = $row['status'];
-                if (preg_match('/.*(serverUpdateProhibited)$/', $status) || preg_match('/^pendingTransfer/', $status)) {
+                if (in_array($status, ['serverUpdateProhibited', 'pendingTransfer', 'pendingDelete'], true)) {
                     $this->container->get('flash')->addMessage('error', 'It has a status that does not allow update, first change the status');
                     return $response->withHeader('Location', '/domain/update/'.$domainName)->withStatus(302);
                 }
@@ -1927,7 +1927,7 @@ class DomainsController extends Controller
         // Match the update form's status restrictions, including for administrators.
         $statuses = $db->select('SELECT status FROM domain_status WHERE domain_id = ?', [$id]);
         foreach ($statuses as $row) {
-            if (str_ends_with($row['status'], 'serverUpdateProhibited') || str_starts_with($row['status'], 'pendingTransfer')) {
+            if (in_array($row['status'], ['serverUpdateProhibited', 'pendingTransfer', 'pendingDelete'], true)) {
                 return false;
             }
         }
@@ -3350,13 +3350,9 @@ class DomainsController extends Controller
                         );
                     }
 
-                    $db->insert(
-                        'domain_status',
-                        [
-                            'domain_id' => $domain_id,
-                            'status' => 'ok'
-                        ]
-                    );
+                    if (!$db->selectValue('SELECT 1 FROM domain_status WHERE domain_id = ? LIMIT 1', [$domain_id])) {
+                        $db->insert('domain_status', ['domain_id' => $domain_id, 'status' => 'ok']);
+                    }
 
                     foreach ($contactMap as $contact) {
                         $db->update('domain_contact_map', [
@@ -3527,13 +3523,9 @@ class DomainsController extends Controller
                     );
                 }
 
-                $db->insert(
-                    'domain_status',
-                    [
-                        'domain_id' => $domain_id,
-                        'status' => 'ok'
-                    ]
-                );
+                if (!$db->selectValue('SELECT 1 FROM domain_status WHERE domain_id = ? LIMIT 1', [$domain_id])) {
+                    $db->insert('domain_status', ['domain_id' => $domain_id, 'status' => 'ok']);
+                }
 
                 $db->exec(
                     'INSERT INTO error_log (channel, level, level_name, message, context, extra) VALUES (?, ?, ?, ?, ?, ?)',
