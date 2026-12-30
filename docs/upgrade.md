@@ -10,6 +10,12 @@ To upgrade from v1.0.32 or any later version to the latest release:
 bash <(wget -qO- https://namingo.org/upgrade.sh)
 ```
 
+### v1.0.43 — Stripe deposits
+
+If you accept Stripe deposits, [configure the webhook](payment.md#stripe-deposits) before upgrading. The upgrade adds `STRIPE_WEBHOOK_SECRET=` to the control panel's `.env` only if missing. Docker reads it from the deployment environment. New Stripe deposits require the signing secret.
+
+We recommend scheduling the optional [read-only reconciliation check](payment.md#check-for-missed-deposits) daily on the control panel host. Schedule it separately from `automation/cron.php` and monitor its output.
+
 ### v1.0.43 — Link earlier charges for grace-period refunds
 
 If you are upgrading an existing registry to v1.0.43 or later for the first time, run this once after updating the control panel, EPP and automation. Use a maintenance window so a domain cannot be deleted before its earlier charges are linked. New installations can skip this step.
