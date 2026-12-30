@@ -7,7 +7,7 @@ case "${1:-}" in
     *) echo "Usage: $0 {pre|post|reporting}" >&2; exit 2 ;;
 esac
 
-# Docker renders both settings from NAMINGO_PROTECT_SUBORDINATE_HOSTS.
+# Docker renders the configuration from the deployment environment.
 [ "${NAMINGO_DEPLOYMENT:-}" != docker ] || exit 0
 
 config="${NAMINGO_INSTALL_DIR:-/opt/registry}/epp/config.php"
@@ -44,4 +44,8 @@ fi
 
 if [ -f "$panel" ] && ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?PROTECT_SUBORDINATE_HOSTS[[:space:]]*=' "$panel"; then
     printf '\nPROTECT_SUBORDINATE_HOSTS=false\n' >> "$panel"
+fi
+
+if [ -f "$panel" ] && ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?STRIPE_WEBHOOK_SECRET[[:space:]]*=' "$panel"; then
+    printf '\nSTRIPE_WEBHOOK_SECRET=\n' >> "$panel"
 fi

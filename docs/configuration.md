@@ -1229,6 +1229,8 @@ For in-zone nameservers, supply their A/AAAA records through the existing
 
 This file configures the environment for the control panel of Namingo.
 
+For Stripe deposits, register `https://cp.example.com/payment/stripe/webhook` on your panel host for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` and `checkout.session.expired`. Set `STRIPE_WEBHOOK_SECRET` to the endpoint signing secret before enabling deposits. See the [Stripe deposit setup](payment.md#stripe-deposits) for Docker, receipts and reconciliation.
+
 ```plaintext
 APP_NAME='CP'
 APP_ENV=public
@@ -1259,8 +1261,10 @@ MAIL_FROM_NAME='Example'
 MAIL_API_KEY='test-api-key'
 MAIL_API_PROVIDER='sendgrid'
 
+ENABLED_GATEWAYS=stripe
 STRIPE_SECRET_KEY='stripe-secret-key'
 STRIPE_PUBLISHABLE_KEY='stripe-publishable-key'
+STRIPE_WEBHOOK_SECRET=
 
 ADYEN_API_KEY='adyen-api-key'
 ADYEN_MERCHANT_ID='adyen-merchant-id'

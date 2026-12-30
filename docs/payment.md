@@ -28,6 +28,7 @@ ENABLED_GATEWAYS=adyen,liqpay,nicky,now,plata,revolut,revolutpay,stripe
 
 STRIPE_SECRET_KEY='stripe-secret-key'
 STRIPE_PUBLISHABLE_KEY='stripe-publishable-key'
+STRIPE_WEBHOOK_SECRET=
 
 REVOLUT_SANDBOX=true
 REVOLUT_SECRET_KEY=sk_your_sandbox_secret_key
@@ -58,6 +59,31 @@ NICKY_API_KEY='nicky-api-key'
 Use keys from the same environment. Set `REVOLUT_SANDBOX=false` and replace both API keys with production keys when going live. `REVOLUT_PUBLIC_KEY` is required only when `revolutpay` is enabled.
 
 After saving the file, clear the cache using the **Clear Cache** button located in the **Server Health** page of the Namingo Control Panel.
+
+#### Stripe deposits
+
+1. In Stripe, create a webhook destination for your account using the public HTTPS address of the control panel, for example `https://cp.example.com/payment/stripe/webhook`. Subscribe to all four events.
+
+   - `checkout.session.completed`
+   - `checkout.session.async_payment_succeeded`
+   - `checkout.session.async_payment_failed`
+   - `checkout.session.expired`
+
+2. Copy the destination's signing secret (`whsec_…`) into `STRIPE_WEBHOOK_SECRET`. Use the same test or live mode as the API key. For Docker, set it in the deployment environment and recreate the panel container to regenerate its configuration.
+3. Include `stripe` in `ENABLED_GATEWAYS` and clear the panel cache. A missing signing secret blocks new Stripe deposits and triggers a warning in **System Health**. Other gateways and onboarding fees are unaffected.
+4. Test a deposit in a sandbox. Check that the signed event credits the balance once even when the browser never returns. In live mode, Stripe sends the receipt to the email address of the signed-in registrar user. Sandbox payments do not automatically send receipts.
+
+##### Check for missed deposits
+
+Optionally run this read-only check daily on the control panel host. Use a Stripe key with permission to list events and monitor cron output.
+
+```cron
+15 6 * * * /usr/bin/php /var/www/cp/bin/reconcile-stripe-deposits.php
+```
+
+The check compares paid Checkout events from the past three days with the ledger, allowing ten minutes for delivery. It checks both Checkout Session and earlier PaymentIntent references, the amount and the registrar currency. Exit code `0` means no discrepancies, `1` means the check failed and `2` means review is needed.
+
+For a missing credit, verify the payment and registrar in Stripe and Namingo, correct any webhook configuration error, then resend the reported event from Stripe. Check existing credits before making a manual adjustment.
 
 #### Revolut and Revolut Pay Additional Configuration
 

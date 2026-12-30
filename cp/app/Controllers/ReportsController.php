@@ -998,6 +998,8 @@ class ReportsController extends Controller
 
         return $this->view->render($response, 'admin/reports/serverHealth.twig', [
             'serverHealth' => $serverHealth,
+            'stripeWebhookMissing' => trim((string)envi('STRIPE_WEBHOOK_SECRET')) === ''
+                && in_array('stripe', array_map('trim', explode(',', strtolower((string)envi('ENABLED_GATEWAYS')))), true),
             'csrfTokenName' => $csrfTokenName,
             'csrfTokenValue' => $csrfTokenValue,
             'backupLog' => nl2br(htmlspecialchars($backupSummary)),
