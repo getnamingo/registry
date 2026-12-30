@@ -174,10 +174,10 @@ grep -q '^ENABLED_GATEWAYS=' /var/www/cp/.env || cat >> /var/www/cp/.env <<'EOF'
 
 ENABLED_GATEWAYS=stripe
 
-LIQPAY_PUBLIC_KEY='liqpay-public-key'
-LIQPAY_PRIVATE_KEY='liqpay-private-key'
+LIQPAY_PUBLIC_KEY=
+LIQPAY_PRIVATE_KEY=
 
-PLATA_TOKEN='plata-token'
+PLATA_TOKEN=
 EOF
 
 # Clear cache

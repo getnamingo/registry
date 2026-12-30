@@ -21,39 +21,39 @@ To enable the payment system, you must configure your accounts with the supporte
 
 ### Required Configuration Variables
 
-Modify the default values in the `.env` file with your specific credentials as shown below:
+List only the gateways you use in `ENABLED_GATEWAYS` and enter their credentials. Leave unused credentials empty. Disabling a gateway also stops pending returns and webhooks, so reconcile outstanding payments with the provider before disabling it.
 
 ```env
 ENABLED_GATEWAYS=adyen,liqpay,nicky,now,plata,revolut,revolutpay,stripe
 
-STRIPE_SECRET_KEY='stripe-secret-key'
-STRIPE_PUBLISHABLE_KEY='stripe-publishable-key'
+STRIPE_SECRET_KEY=
+STRIPE_PUBLISHABLE_KEY=
 STRIPE_WEBHOOK_SECRET=
 
 REVOLUT_SANDBOX=true
-REVOLUT_SECRET_KEY=sk_your_sandbox_secret_key
-REVOLUT_PUBLIC_KEY=pk_your_sandbox_public_key
+REVOLUT_SECRET_KEY=
+REVOLUT_PUBLIC_KEY=
 REVOLUT_API_VERSION=2024-09-01
 
 REVOLUT_CARD_WEBHOOK_SECRET=
 REVOLUT_PAY_WEBHOOK_SECRET=
 
-LIQPAY_PUBLIC_KEY='liqpay-public-key'
-LIQPAY_PRIVATE_KEY='liqpay-private-key'
+LIQPAY_PUBLIC_KEY=
+LIQPAY_PRIVATE_KEY=
 
-PLATA_TOKEN='plata-token'
+PLATA_TOKEN=
 
-ADYEN_API_KEY='adyen-api-key'
+ADYEN_API_KEY=
 ADYEN_MERCHANT_ID='adyen-merchant-id'
 ADYEN_THEME_ID='adyen-theme-id'
 ADYEN_BASE_URI='https://checkout-test.adyen.com/v70/'
-ADYEN_BASIC_AUTH_USER='adyen-basic-auth-user'
-ADYEN_BASIC_AUTH_PASS='adyen-basic-auth-pass'
-ADYEN_HMAC_KEY='adyen-hmac-key'
+ADYEN_BASIC_AUTH_USER=
+ADYEN_BASIC_AUTH_PASS=
+ADYEN_HMAC_KEY=
 
-NOW_API_KEY='now-api-key'
+NOW_API_KEY=
 
-NICKY_API_KEY='nicky-api-key'
+NICKY_API_KEY=
 ```
 
 Use keys from the same environment. Set `REVOLUT_SANDBOX=false` and replace both API keys with production keys when going live. `REVOLUT_PUBLIC_KEY` is required only when `revolutpay` is enabled.

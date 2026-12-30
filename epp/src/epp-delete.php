@@ -352,7 +352,7 @@ function processDomainDelete($conn, $db, $xml, $clid, $database_type, $trans) {
         try {
             $db->beginTransaction();
 
-            $stmt = $db->prepare("SELECT crdate, trdate, rgpresTime AS restored, rgpstatus, CURRENT_TIMESTAMP(3) AS deleted_at FROM domain WHERE id = ? AND clid = ? FOR UPDATE");
+            $stmt = $db->prepare("SELECT crdate, exdate, trdate, rgpresTime AS restored, rgpstatus, CURRENT_TIMESTAMP(3) AS deleted_at FROM domain WHERE id = ? AND clid = ? FOR UPDATE");
             $stmt->execute([$domain_id, $clid]);
             $domain = $stmt->fetch(PDO::FETCH_ASSOC);
             if (!$domain || $domain['rgpstatus'] !== $rgpstatus) {
@@ -412,9 +412,10 @@ function processDomainDelete($conn, $db, $xml, $clid, $database_type, $trans) {
                 error_log("Review grace credit for domain ID $domain_id, registrar ID $clid. No linked charge found.");
             }
 
-            $fromColumn = $database_type === 'pgsql' ? '"fromS"' : 'fromS';
+            $expiry = $domain['exdate'];
+            $periodColumns = $database_type === 'pgsql' ? '"fromS", "toS"' : 'fromS, toS';
             $lookup = $db->prepare(
-                "SELECT command, $fromColumn AS start_date FROM statement
+                "SELECT command, length_in_months, $periodColumns FROM statement
                  WHERE id = ? AND registrar_id = ? AND amount = ? AND LOWER(domain_name) = LOWER(?)"
             );
             foreach ($charges as $charge) {
@@ -429,7 +430,7 @@ function processDomainDelete($conn, $db, $xml, $clid, $database_type, $trans) {
                 $start = match ($command) {
                     'create' => $domain['crdate'],
                     'transfer' => $domain['trdate'],
-                    'autoRenew' => $statement['start_date'],
+                    'autoRenew' => $statement['fromS'],
                     'renew' => $charge['date'],
                     default => null,
                 };
@@ -444,11 +445,24 @@ function processDomainDelete($conn, $db, $xml, $clid, $database_type, $trans) {
                          VALUES (?, CURRENT_TIMESTAMP(3), ?, ?, 'grace_refund', ?)"
                     );
                     $stmt->execute([$clid, $description, $charge['credit'], $reference]);
+
+                    // Undo the exact term when possible and preserve any later, uncredited time.
+                    $months = (int)$statement['length_in_months'];
+                    if (!$isImmediateDeletion && $months > 0) {
+                        $expiry = $expiry === $statement['toS']
+                            ? $statement['fromS']
+                            : (new \DateTimeImmutable($expiry))->modify("-$months months")->format('Y-m-d H:i:s.v');
+                    }
                 }
                 // Even a free transfer ends the previous sponsor's refund eligibility.
                 if ($command === 'transfer') {
                     break;
                 }
+            }
+
+            if ($expiry !== $domain['exdate']) {
+                $stmt = $db->prepare('UPDATE domain SET exdate = ? WHERE id = ?');
+                $stmt->execute([$expiry, $domain_id]);
             }
 
             if ($isImmediateDeletion) {

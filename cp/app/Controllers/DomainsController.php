@@ -2370,7 +2370,7 @@ class DomainsController extends Controller
 
                 $db->beginTransaction();
                 try {
-                $domain = $db->selectRow('SELECT id, name, clid, crdate, trdate, rgpresTime AS restored, rgpstatus, CURRENT_TIMESTAMP(3) AS deleted_at FROM domain WHERE name = ? LIMIT 1 FOR UPDATE',
+                $domain = $db->selectRow('SELECT id, name, clid, crdate, exdate, trdate, rgpresTime AS restored, rgpstatus, CURRENT_TIMESTAMP(3) AS deleted_at FROM domain WHERE name = ? LIMIT 1 FOR UPDATE',
                 [ $args ]);
 
                 if (!$domain) {
@@ -2453,11 +2453,12 @@ class DomainsController extends Controller
                     error_log("Review grace credit for domain ID $domain_id, registrar ID $clid. No linked charge found.");
                 }
 
-                $fromColumn = envi('DB_DRIVER') === 'pgsql' ? '"fromS"' : 'fromS';
+                $expiry = $domain['exdate'];
+                $periodColumns = envi('DB_DRIVER') === 'pgsql' ? '"fromS", "toS"' : 'fromS, toS';
                 foreach ($charges ?? [] as $charge) {
                     $reference = $charge['gateway_reference'];
                     $statement = $db->selectRow(
-                        "SELECT command, $fromColumn AS start_date FROM statement
+                        "SELECT command, length_in_months, $periodColumns FROM statement
                          WHERE id = ? AND registrar_id = ? AND amount = ? AND LOWER(domain_name) = LOWER(?)",
                         [substr($reference, strlen($prefix)), $clid, $charge['credit'], $domainName]
                     );
@@ -2469,7 +2470,7 @@ class DomainsController extends Controller
                     $start = match ($command) {
                         'create' => $domain['crdate'],
                         'transfer' => $domain['trdate'],
-                        'autoRenew' => $statement['start_date'],
+                        'autoRenew' => $statement['fromS'],
                         'renew' => $charge['date'],
                         default => null,
                     };
@@ -2485,11 +2486,23 @@ class DomainsController extends Controller
                              VALUES (?, CURRENT_TIMESTAMP(3), ?, ?, 'grace_refund', ?)",
                             [$clid, $description, $charge['credit'], $reference]
                         );
+
+                        // Undo the exact term when possible and preserve any later, uncredited time.
+                        $months = (int)$statement['length_in_months'];
+                        if (!$isImmediateDeletion && $months > 0) {
+                            $expiry = $expiry === $statement['toS']
+                                ? $statement['fromS']
+                                : (new \DateTimeImmutable($expiry))->modify("-$months months")->format('Y-m-d H:i:s.v');
+                        }
                     }
                     // Even a free transfer ends the previous sponsor's refund eligibility.
                     if ($command === 'transfer') {
                         break;
                     }
+                }
+
+                if ($expiry !== $domain['exdate']) {
+                    $db->exec('UPDATE domain SET exdate = ? WHERE id = ?', [$expiry, $domain_id]);
                 }
 
                 if ($isImmediateDeletion) {
