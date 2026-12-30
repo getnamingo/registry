@@ -10,6 +10,27 @@ To upgrade from v1.0.32 or any later version to the latest release:
 bash <(wget -qO- https://namingo.org/upgrade.sh)
 ```
 
+### v1.0.43 — Link earlier charges for grace-period refunds
+
+If you are upgrading an existing registry to v1.0.43 or later for the first time, run this once after updating the control panel, EPP and automation. Use a maintenance window so a domain cannot be deleted before its earlier charges are linked. New installations can skip this step.
+
+```bash
+cd /var/www/cp
+php bin/backfill-grace-charges.php --dry-run
+```
+
+The preview lists recent registration, renewal and transfer fees (five days) and auto-renewal fees (45 days). It shows the registrar ID, domain, amount, statement and payment IDs, and the proposed reference `domainID:currency:statementID`. The script defaults to a dry run.
+
+**Verify the currency before applying.** Earlier charges do not record currency. Use the following command only if each selected registrar's current currency was also used for those charges. To process one verified registrar, append `--registrar=123` to both commands, replacing `123` with its numeric ID.
+
+```bash
+php bin/backfill-grace-charges.php --apply --assume-unchanged-currency
+```
+
+The script links a debit only when the registrar, domain, operation, period and amount match a unique statement and the two timestamps are within five seconds. It never issues refunds or changes balances. Already linked charges are skipped on reruns. Keep the output and reconcile any `REVIEW` entries against the original billing records. Check deletions that occurred before linking separately, since adding a reference cannot issue a missed credit retroactively.
+
+Exit code `0` means the run completed without review items. Code `2` means some entries need review, even if other links succeeded. Code `1` indicates an error. Each link commits separately, so a stopped run can be repeated.
+
 ## Versions older than v1.0.32
 
 > Older installations must use the legacy sequential upgrade scripts until they reach v1.0.32.
