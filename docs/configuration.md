@@ -220,6 +220,8 @@ Edit `config.php` and configure the appropriate `mailer_` settings for your pref
 
 If you want to operate your own mail server, [Mox](https://github.com/mjl-/mox) and [Stalwart](https://stalw.art/) are both good options. Install and configure the mail server first, then enter its SMTP details in `config.php`.
 
+For a trusted local SMTP relay without authentication, leave the username and password empty in both configurations. Set `mailer_smtp_encryption` and `MAIL_ENCRYPTION` to `tls` for STARTTLS (the default) or `ssl` for implicit TLS. For a plaintext loopback relay, explicitly set `'mailer_smtp_encryption' => ''` and `MAIL_ENCRYPTION=`.
+
 ##### Configure the Message Broker API token
 
 The Message Broker and Control Panel must share the same API token.
@@ -409,6 +411,8 @@ Some registries may wish to use these scripts and run them automatically. Each s
 ```bash
 * * * * * /usr/bin/php /opt/registry/automation/cron.php 1>> /dev/null 2>&1
 ```
+
+The scheduler checks registrar balances hourly. After the message broker accepts an alert, Redis suppresses repeats of that alert type for that registrar for 24 hours. Low balance, zero balance and over-limit alerts are tracked separately.
 
 ## 2. Recommended Components and Integrations
 
@@ -1114,6 +1118,7 @@ return [
     'mailer_smtp_username' => 'your_email@example.com', // SMTP username for mailer
     'mailer_smtp_password' => 'your_password', // SMTP password for mailer
     'mailer_smtp_port' => 587, // SMTP port for mailer
+    'mailer_smtp_encryption' => 'tls',
     
     'mailer_sms' => 'twilio', // SMS provider ('twilio', 'telesign', 'plivo', 'vonage', 'clickatell')
     'mailer_sms_account' => 'YOUR_ACCOUNT_SID/USERNAME', // Account SID/username for SMS

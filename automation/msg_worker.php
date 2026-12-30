@@ -227,10 +227,11 @@ while (true) {
                         $mail->SMTPDebug = 0;
                         $mail->isSMTP();
                         $mail->Host = $c['mailer_smtp_host'];
-                        $mail->SMTPAuth = true;
-                        $mail->Username = $c['mailer_smtp_username'];
-                        $mail->Password = $c['mailer_smtp_password'];
+                        $mail->Username = $c['mailer_smtp_username'] ?? '';
+                        $mail->Password = $c['mailer_smtp_password'] ?? '';
+                        $mail->SMTPAuth = $mail->Username !== '';
                         $mail->SMTPSecure = $c['mailer_smtp_encryption'] ?? PHPMailer::ENCRYPTION_STARTTLS;
+                        $mail->SMTPAutoTLS = $mail->SMTPSecure !== '';
                         $mail->Port = $c['mailer_smtp_port'];
                         $mail->Timeout = (int)($c['mailer_smtp_timeout'] ?? 10);
                         $mail->SMTPKeepAlive = true;

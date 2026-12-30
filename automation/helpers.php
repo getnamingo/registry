@@ -76,10 +76,11 @@ function setupLogger($logFilePath, $channelName = 'app') {
         try {
             $mail->isSMTP();
             $mail->Host       = $config['mailer_smtp_host'];
-            $mail->SMTPAuth   = true;
-            $mail->Username   = $config['mailer_smtp_username'];
-            $mail->Password   = $config['mailer_smtp_password'];
-            $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
+            $mail->Username   = $config['mailer_smtp_username'] ?? '';
+            $mail->Password   = $config['mailer_smtp_password'] ?? '';
+            $mail->SMTPAuth   = $mail->Username !== '';
+            $mail->SMTPSecure = $config['mailer_smtp_encryption'] ?? PHPMailer::ENCRYPTION_STARTTLS;
+            $mail->SMTPAutoTLS = $mail->SMTPSecure !== '';
             $mail->Port       = $config['mailer_smtp_port'];
             $mail->setFrom($config['mailer_from'], 'Registry System');
             $mail->addAddress($config['admin_email']);
