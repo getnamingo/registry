@@ -239,7 +239,11 @@ class FinancialsController extends Controller
             [ $_SESSION["auth_registrar_id"] ]
             );
             $currency = $_SESSION['_currency'];
-            $enabledGateways = array_map('trim', explode(',', envi('ENABLED_GATEWAYS')));
+            $enabledGateways = array_values(array_filter(
+                array_keys(self::PAYMENT_GATEWAYS),
+                fn(string $gateway) => $this->paymentGatewayEnabled($gateway)
+                    && ($gateway !== 'stripe' || trim((string)envi('STRIPE_WEBHOOK_SECRET')) !== '')
+            ));
 
             return view($response,'admin/financials/deposit-registrar.twig', [
                 'balance_user' => $balance,

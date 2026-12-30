@@ -84,6 +84,9 @@
                         <p class="fs-4">{{ currency }} {{ balance_user.accountBalance }}</p>
                     </div>
 
+                    {% if enabledGateways is empty %}
+                    <p class="text-muted">{{ __('Online deposits are currently unavailable.') }}</p>
+                    {% else %}
                     <div class="mb-3">
                         <label for="amount" class="form-label required">{{ __('Amount') }}</label>
                         <input type="number" step="0.01" class="form-control" id="amount" name="amount" placeholder="{{ __('Enter deposit amount') }}" required>
@@ -206,7 +209,9 @@
                             {% endif %}
                         </div>
                     </div>
+                    {% endif %}
                 </div>
+                {% if enabledGateways %}
                 <div class="card-footer">
                   <div class="row align-items-center">
                     <div class="d-grid gap-2 d-md-block">
@@ -214,6 +219,7 @@
                     </div>
                   </div>
                 </div>
+                {% endif %}
                 </form>
                 </div>
               </div>

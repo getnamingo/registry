@@ -13,8 +13,11 @@ esac
 config="${NAMINGO_INSTALL_DIR:-/opt/registry}/epp/config.php"
 panel="${NAMINGO_CP_DIR:-/var/www/cp}/.env"
 
-if [ -f "$config" ]; then
+if [ -f "$config" ] || [ -f "$panel" ]; then
     php_bin=$(command -v "php${NAMINGO_PHP_VERSION:-8.3}" || command -v php)
+fi
+
+if [ -f "$config" ]; then
     "$php_bin" /dev/stdin "$config" <<'PHP'
 <?php
 $path = $argv[1];
@@ -42,10 +45,46 @@ if (file_put_contents($path, $updated, LOCK_EX) !== strlen($updated)) {
 PHP
 fi
 
-if [ -f "$panel" ] && ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?PROTECT_SUBORDINATE_HOSTS[[:space:]]*=' "$panel"; then
-    printf '\nPROTECT_SUBORDINATE_HOSTS=false\n' >> "$panel"
-fi
+if [ -f "$panel" ]; then
+    "$php_bin" /dev/stdin "$panel" <<'PHP'
+<?php
+$path = $argv[1];
+$env = file_get_contents($path);
+if ($env === false) {
+    throw new RuntimeException('Cannot read control panel configuration');
+}
 
-if [ -f "$panel" ] && ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?STRIPE_WEBHOOK_SECRET[[:space:]]*=' "$panel"; then
-    printf '\nSTRIPE_WEBHOOK_SECRET=\n' >> "$panel"
+$updated = $env;
+$samples = [
+    'STRIPE_SECRET_KEY' => 'stripe-secret-key',
+    'STRIPE_PUBLISHABLE_KEY' => 'stripe-publishable-key',
+    'REVOLUT_SECRET_KEY' => 'sk_your_sandbox_secret_key',
+    'REVOLUT_PUBLIC_KEY' => 'pk_your_sandbox_public_key',
+    'LIQPAY_PUBLIC_KEY' => 'liqpay-public-key',
+    'LIQPAY_PRIVATE_KEY' => 'liqpay-private-key',
+    'PLATA_TOKEN' => 'plata-token',
+    'ADYEN_API_KEY' => 'adyen-api-key',
+    'ADYEN_BASIC_AUTH_USER' => 'adyen-basic-auth-user',
+    'ADYEN_BASIC_AUTH_PASS' => 'adyen-basic-auth-pass',
+    'ADYEN_HMAC_KEY' => 'adyen-hmac-key',
+    'NOW_API_KEY' => 'now-api-key',
+    'NICKY_API_KEY' => 'nicky-api-key',
+];
+foreach ($samples as $key => $value) {
+    // Match only the original value for this key, with or without quotes.
+    $updated = preg_replace(
+        '/^([ \t]*(?:export[ \t]+)?' . $key . '[ \t]*=[ \t]*)([\x27"]?)' . $value . '\2(?=[ \t]*\r?$|[ \t]+#)/m',
+        '$1',
+        $updated
+    ) ?? throw new RuntimeException('Cannot match sample payment credentials');
+}
+foreach (['PROTECT_SUBORDINATE_HOSTS' => 'false', 'STRIPE_WEBHOOK_SECRET' => ''] as $key => $default) {
+    if (!preg_match('/^[ \t]*(?:export[ \t]+)?' . $key . '[ \t]*=/m', $updated)) {
+        $updated .= "\n$key=$default\n";
+    }
+}
+if ($updated !== $env && file_put_contents($path, $updated, LOCK_EX) !== strlen($updated)) {
+    throw new RuntimeException('Cannot update control panel configuration');
+}
+PHP
 fi
