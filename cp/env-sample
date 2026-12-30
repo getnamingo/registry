@@ -38,6 +38,7 @@ ENABLED_GATEWAYS=stripe
 
 STRIPE_SECRET_KEY='stripe-secret-key'
 STRIPE_PUBLISHABLE_KEY='stripe-publishable-key'
+STRIPE_WEBHOOK_SECRET=
 
 REVOLUT_SANDBOX=true
 REVOLUT_SECRET_KEY=sk_your_sandbox_secret_key

@@ -543,7 +543,16 @@ class FinancialsController extends Controller
 
     private function createStripePayment(Request $request, Response $response): Response
     {
+        if (trim((string)envi('STRIPE_WEBHOOK_SECRET')) === '') {
+            return $this->jsonResponse($response, ['error' => 'Stripe deposits are unavailable. Contact the registry.'], 503);
+        }
+
         $context = $this->paymentContextFromRequest($request, 'stripe');
+        $email = trim($context['email']);
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return $this->jsonResponse($response, ['error' => 'A valid account email is required for Stripe receipts.'], 422);
+        }
+
         $stripe = new \Stripe\StripeClient((string)envi('STRIPE_SECRET_KEY'));
 
         $session = $stripe->checkout->sessions->create([
@@ -556,12 +565,14 @@ class FinancialsController extends Controller
                 'quantity' => 1,
             ]],
             'mode' => 'payment',
+            'customer_email' => $email,
             'success_url' => $this->appUrl(
                 '/payment/stripe/return?session_id={CHECKOUT_SESSION_ID}'
             ),
             'cancel_url' => $this->cancelUrl($context),
             'metadata' => ['payment_context' => $context['token']],
             'payment_intent_data' => [
+                'receipt_email' => $email,
                 'metadata' => ['payment_context' => $context['token']],
             ],
         ]);
@@ -575,7 +586,7 @@ class FinancialsController extends Controller
         return $this->jsonResponse($response, ['url' => (string)$session->url]);
     }
 
-    private function verifyStripePayment(Request $request, string $channel): array
+    private function verifyStripePayment(Request $request, string $channel): ?array
     {
         if ($channel === 'webhook') {
             $secret = trim((string)envi('STRIPE_WEBHOOK_SECRET'));
@@ -600,10 +611,14 @@ class FinancialsController extends Controller
                 'checkout.session.async_payment_failed',
                 'checkout.session.expired',
             ], true)) {
-                return [];
+                return null;
             }
 
             $session = $event->data->object;
+            if (!isset($session->metadata->payment_context)) {
+                return null; // Other Checkout flows, including registrar onboarding.
+            }
+
             $status = match ($event->type) {
                 'checkout.session.async_payment_failed' => 'failed',
                 'checkout.session.expired' => 'cancelled',
@@ -629,7 +644,14 @@ class FinancialsController extends Controller
         }
 
         $token = trim((string)($session->metadata->payment_context ?? ''));
-        $reference = trim((string)($session->payment_intent ?? $session->id ?? ''));
+        $reference = trim((string)($session->id ?? ''));
+        // Deposits settled before the switch to Checkout Session IDs used the PaymentIntent ID.
+        if ($status === 'paid' && !empty($session->payment_intent) && $this->container->get('db')->selectValue(
+            "SELECT 1 FROM payment_history WHERE gateway = 'stripe' AND gateway_reference = ?",
+            [(string)$session->payment_intent]
+        )) {
+            $reference = (string)$session->payment_intent;
+        }
         $amountMinor = $session->amount_total ?? null;
         $currency = strtoupper((string)($session->currency ?? ''));
 
