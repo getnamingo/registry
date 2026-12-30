@@ -494,6 +494,7 @@ class DomainLifecycleManager {
             $this->dbh->prepare("DELETE FROM domain_host_map WHERE domain_id = ?")->execute([$domain_id]);
             $this->dbh->prepare("DELETE FROM domain_authInfo WHERE domain_id = ?")->execute([$domain_id]);
             $this->dbh->prepare("DELETE FROM domain_status WHERE domain_id = ?")->execute([$domain_id]);
+            $this->dbh->prepare("DELETE FROM secdns WHERE domain_id = ?")->execute([$domain_id]);
             $this->dbh->prepare("DELETE FROM host WHERE domain_id = ?")->execute([$domain_id]);
 
             $this->dbh->prepare("DELETE FROM domain WHERE id = ?")->execute([$domain_id]);
