@@ -2426,6 +2426,15 @@ class DomainsController extends Controller
                     }
                 }
 
+                if ($db->selectValue(
+                    'SELECT 1 FROM host h JOIN domain_host_map m ON m.host_id = h.id
+                     WHERE h.domain_id = ? AND m.domain_id <> h.domain_id LIMIT 1 FOR UPDATE',
+                    [$domain_id]
+                )) {
+                    $this->container->get('flash')->addMessage('error', 'A subordinate host is used by another domain');
+                    return $response->withHeader('Location', '/domains')->withStatus(302);
+                }
+
                 $grace_period = 30;
                 
                 $db->exec(
@@ -2487,12 +2496,6 @@ class DomainsController extends Controller
                                         );
                                         $db->delete(
                                             'host_status',
-                                            [
-                                                'host_id' => $host_id
-                                            ]
-                                        );
-                                        $db->delete(
-                                            'domain_host_map',
                                             [
                                                 'host_id' => $host_id
                                             ]

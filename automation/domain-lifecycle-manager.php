@@ -420,7 +420,6 @@ class DomainLifecycleManager {
             if ($this->shouldDeleteDomainNow($delTime)) {
                 if ($this->canDeleteDomain($domain_id)) {
                     $this->deleteDomain($domain_id, $name);
-                    $this->log->info("$name (ID $domain_id) has been deleted.");
                 }
             }
         }
@@ -469,6 +468,17 @@ class DomainLifecycleManager {
 
         $this->dbh->beginTransaction();
         try {
+            $sth = $this->dbh->prepare(
+                "SELECT 1 FROM host h JOIN domain_host_map m ON m.host_id = h.id
+                 WHERE h.domain_id = ? AND m.domain_id <> h.domain_id LIMIT 1 FOR UPDATE"
+            );
+            $sth->execute([$domain_id]);
+            if ($sth->fetchColumn()) {
+                $this->dbh->rollBack();
+                $this->log->warning("Skipping deletion of $name (ID $domain_id): a subordinate host is used by another domain.");
+                return;
+            }
+
             // Delete associated hosts
             $sth = $this->dbh->prepare("SELECT id FROM host WHERE domain_id = ?");
             $sth->execute([$domain_id]);
@@ -476,7 +486,6 @@ class DomainLifecycleManager {
                 $host_id = $host_row['id'];
                 $this->dbh->prepare("DELETE FROM host_addr WHERE host_id = ?")->execute([$host_id]);
                 $this->dbh->prepare("DELETE FROM host_status WHERE host_id = ?")->execute([$host_id]);
-                $this->dbh->prepare("DELETE FROM domain_host_map WHERE host_id = ?")->execute([$host_id]);
             }
 
             if (!$minimum_data) {
@@ -496,7 +505,9 @@ class DomainLifecycleManager {
         } catch (Exception $e) {
             $this->dbh->rollBack();
             $this->log->error("$domain_id|$name could not be deleted: " . $e->getMessage());
+            return;
         }
+        $this->log->info("$name (ID $domain_id) has been deleted.");
     }
 
     // ========================
