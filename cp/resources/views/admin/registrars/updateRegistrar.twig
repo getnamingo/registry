@@ -132,12 +132,20 @@
                         <div class="col-md-4">
                           <div class="mb-3">
                             <label for="registryCurrency" class="form-label required">{{ __('Currency') }}</label>
-                            <select class="form-select" id="registryCurrency" name="currency" required="required">
-                                {% for currencyCode, currencyName in uniqueCurrencies %}
-                                    <option value="{{ currencyCode }}" {% if registrar.currency == currencyCode %}selected{% endif %}>{{ currencyName }}</option>
-                                {% endfor %}
-                            </select>
-                            <small class="text-muted">{{ __('Choose the currency for all registrar transactions.') }}</small>
+                            {% if currencyLocked %}
+                                <select class="form-select" id="registryCurrency" disabled>
+                                    <option selected>{{ registrar.currency }}</option>
+                                </select>
+                                <input type="hidden" name="currency" value="{{ registrar.currency }}">
+                                <small class="text-muted">{{ __('Currency cannot be changed after a transaction or while the account balance is non-zero.') }}</small>
+                            {% else %}
+                                <select class="form-select" id="registryCurrency" name="currency" required>
+                                    {% for currencyCode, currencyName in uniqueCurrencies %}
+                                        <option value="{{ currencyCode }}" {% if registrar.currency == currencyCode %}selected{% endif %}>{{ currencyName }}</option>
+                                    {% endfor %}
+                                </select>
+                                <small class="text-muted">{{ __('Choose the currency for all registrar transactions.') }}</small>
+                            {% endif %}
                           </div>
                           <div class="mb-3">
                             <div class="form-label">{{ __('Threshold Type') }}</div>
