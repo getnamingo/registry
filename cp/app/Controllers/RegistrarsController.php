@@ -629,6 +629,13 @@ class RegistrarsController extends Controller
         }
     }
     
+    private function isCurrencyLocked($db, array $registrar): bool
+    {
+        return (float)$registrar['accountBalance'] !== 0.0
+            || $db->selectValue('SELECT 1 FROM statement WHERE registrar_id = ? LIMIT 1', [$registrar['id']])
+            || $db->selectValue('SELECT 1 FROM payment_history WHERE registrar_id = ? LIMIT 1', [$registrar['id']]);
+    }
+
     public function updateRegistrar(Request $request, Response $response, $args)
     {
         if (!currentUserHasAnyRole([0, 4])) {
@@ -703,6 +710,7 @@ class RegistrarsController extends Controller
 
                 return view($response,'admin/registrars/updateRegistrar.twig', [
                     'registrar' => $registrar,
+                    'currencyLocked' => $this->isCurrencyLocked($db, $registrar),
                     'contacts' => $contacts,
                     'firstHalf' => $firstHalf,
                     'secondHalf' => $secondHalf,
@@ -880,6 +888,21 @@ class RegistrarsController extends Controller
             $db->beginTransaction();
 
             try {
+                $account = $db->selectRow(
+                    'SELECT id, currency, accountBalance AS "accountBalance" FROM registrar WHERE clid = ? FOR UPDATE',
+                    [$registrar]
+                );
+                if (!$account) {
+                    $db->rollBack();
+                    return $response->withHeader('Location', '/registrars')->withStatus(302);
+                }
+                $registrar_id = $account['id'];
+                if ($data['currency'] !== $account['currency'] && $this->isCurrencyLocked($db, $account)) {
+                    $db->rollBack();
+                    $this->container->get('flash')->addMessage('error', 'Currency cannot be changed after a transaction or while the account balance is non-zero.');
+                    return $response->withHeader('Location', '/registrar/update/'.$registrar)->withStatus(302);
+                }
+
                 $currentDateTime = new \DateTime();
                 $update = $currentDateTime->format('Y-m-d H:i:s.v');
                 
@@ -921,10 +944,6 @@ class RegistrarsController extends Controller
                     [
                         'clid' => $registrar
                     ]
-                );
-                $registrar_id = $db->selectValue(
-                    'SELECT id FROM registrar WHERE clid = ?',
-                    [$registrar]
                 );
            
                 $db->update(
@@ -1042,9 +1061,11 @@ class RegistrarsController extends Controller
                 }
           
                 $db->commit();
-            } catch (Exception $e) {
-                $db->rollBack();
-                $this->container->get('flash')->addMessage('error', 'Database failure during update: ' . $e->getMessage());
+            } catch (\Throwable $e) {
+                if ($db->isTransactionActive()) {
+                    $db->rollBack();
+                }
+                $this->container->get('flash')->addMessage('error', 'Could not save registrar changes.');
                 return $response->withHeader('Location', '/registrar/update/'.$registrar)->withStatus(302);
             }
 
@@ -1205,7 +1226,6 @@ class RegistrarsController extends Controller
             try {
                 $currentDateTime = new \DateTime();
                 $update = $currentDateTime->format('Y-m-d H:i:s.v');
-                $currency = $_SESSION['_currency'] ?? 'EUR';
                 
                 if (empty($data['ianaId']) || !is_numeric($data['ianaId'])) {
                     $data['ianaId'] = null;
@@ -1222,7 +1242,6 @@ class RegistrarsController extends Controller
                     'rdap_server' => isset($data['rdapServer']) ? toUnicode($data['rdapServer']) : null,
                     'abuse_email' => $data['abuseEmail'],
                     'abuse_phone' => $data['abusePhone'],
-                    'currency' => $currency,
                     'lastupdate' => $update
                 ];
                 
