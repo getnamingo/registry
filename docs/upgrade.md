@@ -10,6 +10,14 @@ To upgrade from v1.0.32 or any later version to the latest release:
 bash <(wget -qO- https://namingo.org/upgrade.sh)
 ```
 
+### v1.0.43 — Payment gateways and grace credits
+
+The standard upgrade clears only exact matches for the old sample payment credentials in the control panel `.env`. It preserves configured values. Docker users should remove any sample credentials from their deployment environment.
+
+Review `ENABLED_GATEWAYS` and [configure credentials](payment.md#required-configuration-variables) for each deposit provider. Clear the panel cache after changing `.env`. Disabled gateways and gateways with blank or old sample secrets no longer process returns or webhooks. Reconcile any pending payments with the provider.
+
+Deploy the control panel and EPP together. New grace credits reverse the corresponding time on domains in redemption. Review earlier credits separately before restoring affected domains. The upgrade leaves historical balances and expiry dates unchanged.
+
 ### v1.0.43 — Stripe deposits
 
 If you accept Stripe deposits, [configure the webhook](payment.md#stripe-deposits) before upgrading. The upgrade adds `STRIPE_WEBHOOK_SECRET=` to the control panel's `.env` only if missing. Docker reads it from the deployment environment. New Stripe deposits require the signing secret.

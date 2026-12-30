@@ -239,7 +239,11 @@ class FinancialsController extends Controller
             [ $_SESSION["auth_registrar_id"] ]
             );
             $currency = $_SESSION['_currency'];
-            $enabledGateways = array_map('trim', explode(',', envi('ENABLED_GATEWAYS')));
+            $enabledGateways = array_values(array_filter(
+                array_keys(self::PAYMENT_GATEWAYS),
+                fn(string $gateway) => $this->paymentGatewayEnabled($gateway)
+                    && ($gateway !== 'stripe' || trim((string)envi('STRIPE_WEBHOOK_SECRET')) !== '')
+            ));
 
             return view($response,'admin/financials/deposit-registrar.twig', [
                 'balance_user' => $balance,
@@ -334,12 +338,7 @@ class FinancialsController extends Controller
             return $response->withHeader('Content-Type', 'application/json')->withStatus(404);
         }
 
-        $enabledGateways = array_values(array_filter(array_map(
-            static fn(string $value): string => strtolower(trim($value)),
-            explode(',', (string) envi('ENABLED_GATEWAYS'))
-        )));
-
-        if (!in_array($gateway, $enabledGateways, true)) {
+        if (!$this->paymentGatewayEnabled($gateway)) {
             $response->getBody()->write(json_encode([
                 'error' => 'This payment gateway is not enabled.',
             ]));
@@ -359,7 +358,7 @@ class FinancialsController extends Controller
         $redirectUrl = '/deposit';
         $stage = 'verification';
 
-        if (!$definition || !$definition['verify']) {
+        if (!$definition || !$definition['verify'] || !$this->paymentGatewayEnabled($gateway)) {
             $flash->addMessage('error', 'Unknown payment gateway.');
 
             return $response->withHeader('Location', '/deposit')->withStatus(302);
@@ -457,7 +456,7 @@ class FinancialsController extends Controller
         $gateway = strtolower(trim($gateway));
         $definition = self::PAYMENT_GATEWAYS[$gateway] ?? null;
 
-        if (!$definition || !$definition['verify']) {
+        if (!$definition || !$definition['verify'] || !$this->paymentGatewayEnabled($gateway)) {
             $response->getBody()->write(json_encode([
                 'error' => 'Unknown payment gateway.',
             ]));
@@ -1828,22 +1827,14 @@ class FinancialsController extends Controller
             : '/invoices';
     }
 
-    private function resolvePaymentGateway(string $gateway, bool $mustBeEnabled = false): string
+    private function paymentGatewayEnabled(string $gateway): bool
     {
-        $gateway = strtolower(trim($gateway));
-        if (!isset(self::PAYMENT_GATEWAYS[$gateway])) {
-            throw new \InvalidArgumentException('Unsupported payment gateway.');
-        }
-
-        $enabled = array_filter(array_map(
+        $enabled = array_map(
             static fn (string $value): string => strtolower(trim($value)),
             explode(',', (string)envi('ENABLED_GATEWAYS'))
-        ));
-        if ($mustBeEnabled && !in_array($gateway, $enabled, true)) {
-            throw new \InvalidArgumentException('This payment gateway is disabled.');
-        }
+        );
 
-        return $gateway;
+        return in_array($gateway, $enabled, true) && $this->paymentSecret($gateway) !== '';
     }
 
     private function paymentResults(array $result): array
@@ -1855,7 +1846,7 @@ class FinancialsController extends Controller
         return array_is_list($result) ? $result : [$result];
     }
 
-    private function paymentContextKey(string $gateway): string
+    private function paymentSecret(string $gateway): string
     {
         $secret = match ($gateway) {
             'stripe' => envi('STRIPE_SECRET_KEY'),
@@ -1869,6 +1860,21 @@ class FinancialsController extends Controller
         };
         $secret = trim((string)$secret);
 
+        // Older installations may still contain the original sample values.
+        return in_array($secret, [
+            'stripe-secret-key',
+            'sk_your_sandbox_secret_key',
+            'liqpay-private-key',
+            'plata-token',
+            'adyen-hmac-key',
+            'now-api-key',
+            'nicky-api-key'
+        ], true) ? '' : $secret;
+    }
+
+    private function paymentContextKey(string $gateway): string
+    {
+        $secret = $this->paymentSecret($gateway);
         if ($secret === '') {
             throw new \RuntimeException('Payment gateway secret is not configured.');
         }
