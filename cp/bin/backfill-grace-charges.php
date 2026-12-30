@@ -128,6 +128,9 @@ foreach ($statements + $debits as $key => $_) {
         $d = $domain->fetch(PDO::FETCH_ASSOC);
         $domain->closeCursor();
 
+        $earliest = min($p['date'], $s['date']);
+        // PostgreSQL timestamps the debit at transaction start, before the panel assigns crdate.
+        $pgCreate = $driver === 'pgsql' && $s['command'] === 'create';
         if (!$d || in_array($d['rgpstatus'], ['redemptionPeriod', 'pendingDelete', 'pendingRestore'], true)) {
             $reason = 'no active registration for this sponsor';
         } elseif (isset($credits[$owner][$name]) || isset($restores[$owner][$name][$s['start_date']])) {
@@ -136,7 +139,8 @@ foreach ($statements + $debits as $key => $_) {
             $reason = 'check registrar currency';
         } elseif (!sameOperationTime($p['date'], $s['date'])) {
             $reason = 'timestamps differ';
-        } elseif (min($p['date'], $s['date']) < max($d['crdate'], $d['trdate'], $d['restored'])
+        } elseif ($earliest < max($d['trdate'], $d['restored'])
+            || ($pgCreate ? $s['date'] : $earliest) < $d['crdate']
             || ($s['command'] === 'create' && $s['start_date'] !== $d['crdate'])
             || ($s['command'] === 'transfer' && (!$d['trdate'] || !sameOperationTime($p['date'], $d['trdate'])))) {
             $reason = 'registration or transfer mismatch';
