@@ -266,8 +266,7 @@
 
                       <div class="email-content" style="color:#4d5550; font-family:Arial, Helvetica, sans-serif; font-size:16px; font-weight:400; line-height:26px;">
                         <p>Dear <strong>{registrar_name}</strong>,</p>
-                        <p>We hope this message finds you well.</p>
-                        <p>We are writing to inform you that a new invoice has been generated for the period of {issue_date}. The details of the invoice are as follows:</p>
+                        <p>Your monthly invoice is available in your account.</p>
 
                         <table role="presentation" class="details" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%; margin:24px 0; background-color:#fafaf8; border:1px solid #e5e5df; border-radius:10px;">
                           <tr>
@@ -279,20 +278,19 @@
                             <td style="padding:12px 14px; vertical-align:top; word-break:break-word; border-bottom:1px solid #e5e5df;">{issue_date}</td>
                           </tr>
                           <tr>
-                            <td style="padding:12px 14px; vertical-align:top; border-bottom:1px solid #e5e5df;">Due Date</td>
-                            <td style="padding:12px 14px; vertical-align:top; word-break:break-word; border-bottom:1px solid #e5e5df;">{due_date}</td>
+                            <td style="padding:12px 14px; vertical-align:top; border-bottom:1px solid #e5e5df;">Month-end status (before VAT)</td>
+                            <td style="padding:12px 14px; vertical-align:top; word-break:break-word; border-bottom:1px solid #e5e5df;">{payment_status}</td>
                           </tr>
                           <tr>
-                            <td style="padding:12px 14px; vertical-align:top;">Total Amount</td>
+                            <td style="padding:12px 14px; vertical-align:top;">Charges before VAT</td>
                             <td style="padding:12px 14px; vertical-align:top; word-break:break-word;"><strong>{total_amount}</strong></td>
                           </tr>
                         </table>
 
                         {credits_section}
 
-                        <p>The invoice is available in your account for review and payment. Please ensure that the payment is made by the due date to avoid any late fees or service interruptions.</p>
+                        <p>{payment_note}</p>
                         <p>Should you have any questions or require further assistance, please do not hesitate to contact us at <a href="mailto:{support_email}">{support_email}</a>.</p>
-                        <p>Thank you for your prompt attention to this matter.</p>
                         <p>Warm regards,<br>{registry_name}<br>{support_email}<br>{support_phone}</p>
                       </div>
                     </td>
