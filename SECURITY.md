@@ -2,13 +2,16 @@
 
 ## Supported Versions
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+Security updates are provided for the latest stable release only.
+Users running earlier versions are strongly encouraged to upgrade to
+v1.0.43 as soon as possible to benefit from the latest security fixes.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 1.0+    | :white_check_mark: |
-| < 1.0   | :x:                |
+| Version  | Supported          |
+| -------- | ------------------ |
+| 1.0.43   | :white_check_mark: |
+| < 1.0.43 | :x:                |
+
+See the [Upgrade Guide](docs/upgrade.md) for instructions.
 
 ## Reporting a Vulnerability
 
