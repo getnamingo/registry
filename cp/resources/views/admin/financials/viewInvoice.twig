@@ -55,14 +55,18 @@
                     <p class="h3">{{ __('Invoice Issued On') }}: {{ invoice_details.issue_date|date("Y-m-d") }}</p>
                   </div>
                   {% set status = invoice_details.payment_status %}
-                  {% if status in ['unpaid', 'overdue'] and invoice_details.due_date %}
+                  {% set dueDate = invoice_details.due_date ? invoice_details.due_date|date('Y-m-d') : null %}
+                  {% if status == 'unpaid' and dueDate and dueDate < 'now'|date('Y-m-d') %}
+                    {% set status = 'overdue' %}
+                  {% endif %}
+                  {% if status in ['unpaid', 'overdue'] and dueDate %}
                     <div class="col-6 text-end">
-                      <p class="h3">{{ __('Due Date') }}: {{ invoice_details.due_date|date("Y-m-d") }}</p>
+                      <p class="h3">{{ __('Due Date') }}: {{ dueDate }}</p>
                     </div>
                   {% endif %}
                   <div class="col-12 my-5">
                     <h1>{{ __('Invoice') }} {{ invoice_details.invoice_number }}</h1>
-                    {{ __('Month-end status (before VAT)') }}
+                    {{ __('Payment status (before VAT)') }}
                     <span class="badge 
                         {% if status == 'unpaid' %}bg-red text-red-fg
                         {% elseif status == 'paid' %}bg-green text-green-fg
