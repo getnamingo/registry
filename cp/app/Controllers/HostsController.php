@@ -253,13 +253,20 @@ class HostsController extends Controller
         ]);
     }
     
+    private function isHostLookupName(string $name): bool
+    {
+        // Older panels allowed hyphens at label boundaries and names up to 255 bytes.
+        return isValidHostname($name) || (strlen($name) <= 255
+            && preg_match('/^(?:[a-zA-Z0-9-]{1,63}\.)+[a-zA-Z0-9-]{1,63}$/D', $name));
+    }
+
     public function viewHost(Request $request, Response $response, $args) 
     {
         $db = $this->container->get('db');
         // Get the current URI
         $uri = $request->getUri()->getPath();
 
-        if ($args && isValidHostname($args)) {
+        if ($args && $this->isHostLookupName($args)) {
             $host = $db->selectRow('SELECT id, name, clid, crdate FROM host WHERE name = ?',
             [ $args ]);
 
@@ -320,7 +327,7 @@ class HostsController extends Controller
         // Get the current URI
         $uri = $request->getUri()->getPath();
 
-        if ($args && isValidHostname($args)) {
+        if ($args && $this->isHostLookupName($args)) {
             $args = trim($args);
 
             if (mb_detect_encoding($args, 'ASCII', true) === false) {
@@ -420,7 +427,7 @@ class HostsController extends Controller
         // Get the current URI
         $uri = $request->getUri()->getPath();
 
-        if ($args && isValidHostname($args)) {
+        if ($args && $this->isHostLookupName($args)) {
             $args = trim($args);
 
             if (mb_detect_encoding($args, 'ASCII', true) === false) {
@@ -673,9 +680,12 @@ class HostsController extends Controller
             // Get the current URI
             $uri = $request->getUri()->getPath();
         
-            if ($args && isValidHostname($args)) {
+            if ($args && $this->isHostLookupName($args)) {
                 $host = $db->selectRow('SELECT id, clid FROM host WHERE name = ?',
                 [ $args ]);
+                if (!$host) {
+                    return $response->withHeader('Location', '/hosts')->withStatus(302);
+                }
                 $host_id = $host['id'];
                 $registrar_id_host = $host['clid'];
                 
