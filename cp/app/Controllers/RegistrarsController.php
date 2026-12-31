@@ -125,7 +125,7 @@ class RegistrarsController extends Controller
 
             // Convert specified fields to Punycode if necessary
             $data['whoisServer'] = toPunycode(trim($data['whoisServer'] ?? ''));
-            $data['rdapServer'] = toPunycode(registrarRdapServer($db, $data['rdapServer'] ?? ''));
+            $data['rdapServer'] = toPunycode(trim($data['rdapServer'] ?? ''));
             $data['url'] = isset($data['url']) ? toPunycode($data['url']) : null;
 
             $errors = [];

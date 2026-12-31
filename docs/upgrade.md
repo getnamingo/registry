@@ -16,7 +16,7 @@ Review **Settings → General** before issuing invoices. Enter the registered co
 
 The first upgrade records the highest existing invoice ID. Earlier invoices still marked unpaid display **Issued** without a deadline. Stored statuses and balances stay unchanged. New installations start at zero.
 
-For applicants without their own services, WHOIS can be blank and RDAP defaults to the registry's configured HTTPS URL.
+For applicants without their own services, WHOIS can be blank and RDAP defaults to the registry's configured HTTPS URL. Administrators creating a registrar in the panel must enter an RDAP server. WHOIS remains optional.
 
 ### v1.0.43 — Audit existing hostnames
 
