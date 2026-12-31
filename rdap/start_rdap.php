@@ -84,6 +84,15 @@ $http->on('request', function ($request, $response) use ($c, $pool, $log, $rateL
     $pdoHealthy = true;
     try {
         $remoteAddr = $request->server['remote_addr'];
+
+        if (in_array($remoteAddr, ['127.0.0.1', '::1'], true)) {
+            $forwarded = explode(',', $request->header['x-forwarded-for'] ?? '');
+            $clientIp = trim(end($forwarded));
+            if (filter_var($clientIp, FILTER_VALIDATE_IP) !== false) {
+                $remoteAddr = inet_ntop(inet_pton($clientIp));
+            }
+        }
+
         if (!isIpWhitelisted($remoteAddr, $pdo)) {
             if (($c['rately'] == true) && ($rateLimiter->isRateLimited('rdap', $remoteAddr, $c['limit'], $c['period']))) {
                 $log->error('rate limit exceeded for ' . $remoteAddr);

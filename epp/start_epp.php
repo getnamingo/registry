@@ -330,8 +330,14 @@ $server->on('Receive', function(Server $serv, int $fd, int $reactorId, string $d
         }
     }
 
-    if (($c['rately'] == true) && ($rateLimiter->isRateLimited('epp', $clientIP, $c['limit'], $c['period']))) {
-        $log->error('rate limit exceeded for ' . $clientIP);
+    try {
+        if (($c['rately'] == true) && ($rateLimiter->isRateLimited('epp', $clientIP, $c['limit'], $c['period']))) {
+            $log->error('rate limit exceeded for ' . $clientIP);
+            $conn->close();
+            return;
+        }
+    } catch (Throwable $e) {
+        $log->error('Rate limiter failure: ' . $e->getMessage());
         $conn->close();
         return;
     }
