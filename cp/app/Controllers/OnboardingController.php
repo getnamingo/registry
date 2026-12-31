@@ -17,12 +17,14 @@
 
 namespace App\Controllers;
 
+use App\Lib\Mail;
 use App\Security\PasswordHasher;
 use DragonOfMercy\PhpPdf\Document;
 use DragonOfMercy\PhpPdf\Font;
 use DragonOfMercy\PhpPdf\Image;
 use DragonOfMercy\PhpPdf\PageMargins;
 use League\ISO3166\ISO3166;
+use Money\Currencies\ISOCurrencies;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -36,16 +38,38 @@ final class OnboardingController extends Controller
             $vars['countries'] = (new ISO3166())->all();
             usort($vars['countries'], static fn (array $a, array $b): int =>
                 strcasecmp($a['name'], $b['name']));
-            $currencies = [];
-            foreach ($vars['countries'] as $country) {
-                foreach ($country['currency'] as $currency) {
-                    $currencies[$currency] = $currency;
-                }
-            }
-            ksort($currencies);
-            $vars['currencies'] = $currencies;
+            $vars['currencies'] = $this->supportedCurrencies();
         }
         return $this->container->get('view')->render($response, 'onboarding/' . $name . '.twig', $vars);
+    }
+
+    private function supportedCurrencies(): array
+    {
+        $rates = getExchangeRates();
+        $base = $rates['base_currency'] ?? 'EUR';
+        $currencies = [];
+        foreach (new ISOCurrencies() as $currency) {
+            $code = $currency->getCode();
+            $rate = $rates['rates'][$code] ?? null;
+            if ($code === $base || (is_numeric($rate) && (float) $rate > 0 && is_finite((float) $rate))) {
+                $currencies[$code] = $code;
+            }
+        }
+        ksort($currencies);
+        return $currencies;
+    }
+
+    private function notify(string $subject, string $body, ?string $recipient = null): void
+    {
+        try {
+            if ($recipient === null) {
+                $recipient = $this->container->get('db')->selectValue("SELECT value FROM settings WHERE name = 'email'");
+                $body .= "\n\n" . rtrim((string) envi('APP_URL'), '/') . '/onboarding/admin';
+            }
+            Mail::send($subject, $body, to: ['email' => $recipient], info: ['driver' => 'msg']);
+        } catch (\Throwable $e) {
+            error_log('Registrar onboarding notification failed: ' . $e->getMessage());
+        }
     }
 
     private function redirect(Response $response, string $url): Response
@@ -199,14 +223,8 @@ final class OnboardingController extends Controller
         if (mb_strlen($data['companyNumber']) > 30) {
             $errors[] = 'Company number must not exceed 30 characters.';
         }
-        $currencies = [];
-        foreach ((new ISO3166())->all() as $country) {
-            foreach ($country['currency'] as $code) {
-                $currencies[$code] = true;
-            }
-        }
-        if (!isset($currencies[$data['currency']])) {
-            $errors[] = 'Select a valid currency.';
+        if (!isset($this->supportedCurrencies()[$data['currency']])) {
+            $errors[] = 'Select a currency supported by the registry.';
         }
         if ($data['ianaId'] !== '' && (!ctype_digit($data['ianaId']) || (int) $data['ianaId'] < 1 || (int) $data['ianaId'] > 99999)) {
             $errors[] = 'IANA ID must be a positive integer, or left blank.';
@@ -250,6 +268,7 @@ final class OnboardingController extends Controller
              VALUES (?, ?, ?, 'pendingAgreement', CURRENT_TIMESTAMP)"
         );
         $stmt->execute([$token, json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), $agreement]);
+        $this->notify('New registrar application', "An application for EPP client ID {$data['user_name']} is awaiting signature.");
         return $this->redirect($this->privateResponse($response), '/onboarding/application/' . $token);
     }
 
@@ -274,6 +293,11 @@ final class OnboardingController extends Controller
         $payment = $data['_onboarding_fee'] ?? null;
         if (!$payment || $payment['paid']) {
             return $this->redirect($response, '/onboarding/application/' . $token);
+        }
+        if (!isset($this->supportedCurrencies()[$data['currency']])) {
+            return $this->page($response->withStatus(409), 'payment_error', [
+                'token' => $token, 'error' => 'Your selected currency is unavailable. Contact the registry before paying.',
+            ]);
         }
         $stripe = new \Stripe\StripeClient((string) envi('STRIPE_SECRET_KEY'));
         try {
@@ -490,6 +514,9 @@ final class OnboardingController extends Controller
              WHERE id = ? AND status = 'pendingAgreement'"
         );
         $stmt->execute([$signature, $request->getServerParams()['REMOTE_ADDR'] ?? '', $application['id']]);
+        if ($stmt->rowCount() === 1) {
+            $this->notify('Registrar agreement signed', "The agreement for EPP client ID {$application['details']['user_name']} is ready for review.");
+        }
         return $this->redirect($response, '/onboarding/application/' . $token);
     }
 
@@ -557,13 +584,24 @@ final class OnboardingController extends Controller
             if ($action === 'reject') {
                 $pdo->prepare("UPDATE registrar_onboarding SET status = 'rejected' WHERE id = ?")->execute([$id]);
                 $pdo->commit();
+                $this->notify(
+                    'Registrar application rejected',
+                    'Your registrar application was rejected. Contact the registry for details.',
+                    $data['user_email']
+                );
                 return $this->redirect($response, '/onboarding/admin');
             }
             $d = $data;
+            $currency = $d['currency'] ?? ($pdo->query("SELECT value FROM settings WHERE name = 'currency'")->fetchColumn() ?: 'EUR');
+            if (!isset($this->supportedCurrencies()[$currency])) {
+                $pdo->rollBack();
+                return $this->page($response->withStatus(409), 'admin_error', [
+                    'error' => 'The selected currency is unavailable. Configure its exchange rate before approval.',
+                ]);
+            }
             $panelPassword = bin2hex(random_bytes(16)) . 'aA1!';
             $eppPassword = bin2hex(random_bytes(8));
             $now = date('Y-m-d H:i:s');
-            $currency = $d['currency'] ?? ($pdo->query("SELECT value FROM settings WHERE name = 'currency'")->fetchColumn() ?: 'EUR');
             $companyNumberColumn = $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'pgsql'
                 ? '"companyNumber"' : 'companyNumber';
             $stmt = $pdo->prepare(
@@ -614,6 +652,11 @@ final class OnboardingController extends Controller
             $pdo->prepare("UPDATE registrar_onboarding SET status = 'approved', registrar_id = ? WHERE id = ?")
                 ->execute([$registrarId, $id]);
             $pdo->commit();
+            $this->notify(
+                'Registrar application approved',
+                'Your registrar application was approved. The registry will provide your login details separately.',
+                $d['user_email']
+            );
             return $this->page($response->withHeader('Cache-Control', 'no-store'), 'credentials', [
                 'registrar' => $d['name'], 'email' => $d['user_email'], 'clid' => $d['user_name'],
                 'panelPassword' => $panelPassword, 'eppPassword' => $eppPassword,

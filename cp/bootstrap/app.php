@@ -168,6 +168,7 @@ $container->set('view', function ($container) {
     $allocationTokens = $db->selectValue("SELECT value FROM settings WHERE name = 'allocationTokens'") === 'on';
 
     $view->getEnvironment()->addGlobal('applicationsEnabled', $applicationsEnabled);
+    $view->getEnvironment()->addGlobal('onboardingEnabled', filter_var(envi('REGISTRAR_ONBOARDING', 'false'), FILTER_VALIDATE_BOOLEAN));
     $view->getEnvironment()->addGlobal('allocationTokens', $allocationTokens);
     $view->getEnvironment()->addGlobal('uiLang', $uiLang);
     $view->getEnvironment()->addGlobal('lang', $lang);
