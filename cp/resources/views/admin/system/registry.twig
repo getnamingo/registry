@@ -134,10 +134,11 @@
                           <div class="col-md-6">
                             <label for="registryCompanyNumber" class="form-label required">{{ __('Company Number') }}</label>
                             <input type="text" class="form-control" id="registryCompanyNumber" name="registryCompanyNumber" value="{{ company_number }}" maxlength="255" required>
+                            <small class="form-hint">{{ __('Enter the company number exactly as shown on the registration certificate.') }}</small>
                           </div>
 
                           <div class="col-md-6">
-                            <label for="registryOperatorVat" class="form-label">{{ __('VAT Number (optional)') }}</label>
+                            <label for="registryOperatorVat" class="form-label">{{ __('VAT Number') }}</label>
                             <input type="text" class="form-control" id="registryOperatorVat" name="registryOperatorVat" value="{{ vat_number }}">
                             <small class="form-hint">{{ __('Include the country prefix, such as GB. Leave blank if not VAT registered.') }}</small>
                           </div>
