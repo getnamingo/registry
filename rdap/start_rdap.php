@@ -706,7 +706,7 @@ function handleDomainQuery($request, $response, $pdo, $domainName, $c, $log, boo
                 ],
                 [
                     'href' => $c['rdap_url'] . '/domain/' . $domain,
-                    'value' => 'https://' . $rdapClean . '/domain/' . $domain,
+                    'value' => 'https://' . $rdapClean . 'domain/' . $domain,
                     'rel' => 'related',
                     'type' => 'application/rdap+json',
                 ]
@@ -2213,7 +2213,7 @@ function handleDomainSearchQuery($request, $response, $pdo, $searchPattern, $c, 
                     'type' => 'application/rdap+json',
                 ],
                 [
-                    'href' => $registrarDetails['rdap_server'] . 'domain/' . $domain,
+                    'href' => rtrim($registrarDetails['rdap_server'], '/') . '/domain/' . $domain,
                     'rel' => 'related',
                     'type' => 'application/rdap+json',
                 ]

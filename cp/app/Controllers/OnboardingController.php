@@ -177,11 +177,12 @@ final class OnboardingController extends Controller
         foreach ($fields as $field) {
             $data[$field] = is_string($input[$field] ?? null) ? trim($input[$field]) : '';
         }
+        $data['rdapServer'] = registrarRdapServer($this->container->get('db'), $data['rdapServer']);
         $data['user_name'] = strtolower($data['user_name']);
         $data['ownerCc'] = strtoupper($data['ownerCc']);
         $data['currency'] = strtoupper($data['currency']);
         $required = [
-            'name', 'companyNumber', 'currency', 'email', 'url', 'whoisServer', 'rdapServer', 'abuseEmail',
+            'name', 'companyNumber', 'currency', 'email', 'url', 'abuseEmail',
             'abusePhone', 'ownerFirstName', 'ownerLastName', 'ownerCity',
             'ownerCc', 'ownerEmail', 'user_email', 'user_name', 'ipAddress',
         ];
@@ -209,7 +210,7 @@ final class OnboardingController extends Controller
             || strtolower((string) parse_url($data['rdapServer'], PHP_URL_SCHEME)) !== 'https') {
             $errors[] = 'RDAP server must be an HTTPS URL.';
         }
-        if (!preg_match('/^(?=.{1,253}$)[a-z0-9.-]+$/iD', $data['whoisServer'])) {
+        if ($data['whoisServer'] !== '' && !isValidAsciiHostname($data['whoisServer'])) {
             $errors[] = 'WHOIS server must be a hostname.';
         }
         if (!preg_match('/^[a-z0-9-]{1,16}$/D', $data['user_name'])) {

@@ -71,13 +71,13 @@
                         <div class="col-md-6">
                           <div class="row g-3 mb-3">
                               <div class="col-md-6">
-                                <label for="rdapServer" class="form-label required">{{ __('RDAP Server') }}</label>
-                                <input type="text" class="form-control" id="rdapServer" name="rdapServer" required autocapitalize="none">
+                                <label for="rdapServer" class="form-label">{{ __('RDAP Server') }}</label>
+                                <input type="text" class="form-control" id="rdapServer" name="rdapServer" placeholder="{{ __('Defaults to registry RDAP') }}" autocapitalize="none">
                                 <small class="text-muted">{{ __('Address of the registrar\'s RDAP server.') }}</small>
                               </div>
                               <div class="col-md-6">
-                                <label for="whoisServer" class="form-label required">{{ __('WHOIS Server') }}</label>
-                                <input type="text" class="form-control" id="whoisServer" name="whoisServer" required autocapitalize="none">
+                                <label for="whoisServer" class="form-label">{{ __('WHOIS Server') }}</label>
+                                <input type="text" class="form-control" id="whoisServer" name="whoisServer" autocapitalize="none">
                                 <small class="text-muted">{{ __('Address of the registrar\'s WHOIS server.') }}</small>
                               </div>
                           </div>

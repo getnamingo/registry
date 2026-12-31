@@ -102,7 +102,7 @@ class RegistrarsController extends Controller
                 'billing' => v::optional(v::keySet(...$contactValidator)),
                 'tech' => v::optional(v::keySet(...$contactValidator)),
                 'abuse' => v::optional(v::keySet(...$contactValidator)),
-                'whoisServer' => v::domain(false),
+                'whoisServer' => v::optional(v::domain(false)),
                 'rdapServer' => v::oneOf(
                     v::domain(false),
                     v::url()->startsWith('http')
@@ -124,8 +124,8 @@ class RegistrarsController extends Controller
             ];
 
             // Convert specified fields to Punycode if necessary
-            $data['whoisServer'] = isset($data['whoisServer']) ? toPunycode($data['whoisServer']) : null;
-            $data['rdapServer'] = isset($data['rdapServer']) ? toPunycode($data['rdapServer']) : null;
+            $data['whoisServer'] = toPunycode(trim($data['whoisServer'] ?? ''));
+            $data['rdapServer'] = toPunycode(registrarRdapServer($db, $data['rdapServer'] ?? ''));
             $data['url'] = isset($data['url']) ? toPunycode($data['url']) : null;
 
             $errors = [];
@@ -794,7 +794,7 @@ class RegistrarsController extends Controller
                 'billing' => v::optional(v::keySet(...$contactValidator)),
                 'tech' => v::optional(v::keySet(...$contactValidator)),
                 'abuse' => v::optional(v::keySet(...$contactValidator)),
-                'whoisServer' => v::domain(false),
+                'whoisServer' => v::optional(v::domain(false)),
                 'rdapServer' => v::oneOf(
                     v::domain(false),
                     v::url()->startsWith('http')
@@ -808,8 +808,8 @@ class RegistrarsController extends Controller
             ];
 
             // Convert specified fields to Punycode if necessary
-            $data['whoisServer'] = isset($data['whoisServer']) ? toPunycode($data['whoisServer']) : null;
-            $data['rdapServer'] = isset($data['rdapServer']) ? toPunycode($data['rdapServer']) : null;
+            $data['whoisServer'] = toPunycode(trim($data['whoisServer'] ?? ''));
+            $data['rdapServer'] = toPunycode(registrarRdapServer($db, $data['rdapServer'] ?? ''));
             $data['url'] = isset($data['url']) ? toPunycode($data['url']) : null;
 
             $errors = [];
@@ -1139,7 +1139,7 @@ class RegistrarsController extends Controller
                 'billing' => v::optional(v::keySet(...$contactValidator)),
                 'tech' => v::optional(v::keySet(...$contactValidator)),
                 'abuse' => v::optional(v::keySet(...$contactValidator)),
-                'whoisServer' => v::domain(false),
+                'whoisServer' => v::optional(v::domain(false)),
                 'rdapServer' => v::oneOf(
                     v::domain(false),
                     v::url()->startsWith('http')
@@ -1151,8 +1151,8 @@ class RegistrarsController extends Controller
             ];
             
             // Convert specified fields to Punycode if necessary
-            $data['whoisServer'] = isset($data['whoisServer']) ? toPunycode($data['whoisServer']) : null;
-            $data['rdapServer'] = isset($data['rdapServer']) ? toPunycode($data['rdapServer']) : null;
+            $data['whoisServer'] = toPunycode(trim($data['whoisServer'] ?? ''));
+            $data['rdapServer'] = toPunycode(registrarRdapServer($db, $data['rdapServer'] ?? ''));
             $data['url'] = isset($data['url']) ? toPunycode($data['url']) : null;
 
             $errors = [];

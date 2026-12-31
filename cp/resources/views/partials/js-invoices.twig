@@ -27,8 +27,14 @@
         ajaxResponse:function(url, params, response){
             const today = '{{ "now"|date("Y-m-d") }}';
             for (const invoice of response.records) {
-                invoice.status = invoice.payment_status === 'unpaid' && invoice.due_date && invoice.due_date.slice(0, 10) < today
-                    ? 'overdue' : invoice.payment_status;
+                invoice.status = invoice.payment_status;
+                if (invoice.status === 'unpaid') {
+                    if (invoice.id <= {{ legacyInvoiceMaxId|default(0) }}) {
+                        invoice.status = 'issued';
+                    } else if (invoice.due_date && invoice.due_date.slice(0, 10) < today) {
+                        invoice.status = 'overdue';
+                    }
+                }
             }
             return response.records;
         },
