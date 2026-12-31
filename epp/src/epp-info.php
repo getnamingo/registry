@@ -229,7 +229,7 @@ function processHostInfo($conn, $db, $xml, $clid, $trans) {
         return;
     }
 
-    if (!validateHostName($hostName)) {
+    if (!validateHostName($hostName, allowLegacy: true)) {
         sendEppError($conn, $db, 2005, 'Invalid host name', $clTRID, $trans);
         return;
     }

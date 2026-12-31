@@ -1360,12 +1360,14 @@ function validateLocField($input, $minLength = 5, $maxLength = 255) {
 /**
  * Validates a hostname or domain name.
  *
- * @param string $hostName
- * @return bool
+ * @param bool $allowLegacy Allow looking up or removing existing Unicode hosts.
  */
-function validateHostName(string $hostName): bool
+function validateHostName(string $hostName, bool $allowLegacy = false): bool
 {
-    // Convert IDN (Unicode) to ASCII (Punycode)
+    if ($hostName === '' || (!$allowLegacy && preg_match('/[^a-zA-Z0-9.-]/', $hostName))) {
+        return false;
+    }
+
     $asciiHostName = idn_to_ascii($hostName, IDNA_DEFAULT, INTL_IDNA_VARIANT_UTS46);
     if ($asciiHostName === false) {
         return false; // Invalid IDN format
@@ -1383,7 +1385,7 @@ function validateHostName(string $hostName): bool
 
     // Optional: regex for stricter validation (on Punycode format)
     return preg_match(
-        '/^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z0-9-]{2,}$/',
+        '/^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z0-9-]{2,}$/D',
         $asciiHostName
     );
 }

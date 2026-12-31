@@ -636,12 +636,7 @@ class DomainsController extends Controller
                 }
                 
                 foreach ($nameservers as $index => $nameserver) {
-                    if (preg_match("/^-|^\.-|-\.$|^\.$/", $nameserver)) {
-                        $this->container->get('flash')->addMessage('error', 'Error creating domain: Invalid hostName');
-                        return $response->withHeader('Location', '/domain/create')->withStatus(302);
-                    }
-                    
-                    if (!preg_match('/^([A-Z0-9]([A-Z0-9-]{0,61}[A-Z0-9]){0,1}\.){1,125}[A-Z0-9]([A-Z0-9-]{0,61}[A-Z0-9])$/i', $nameserver) && strlen($nameserver) < 254) {
+                    if (!isValidAsciiHostname($nameserver)) {
                         $this->container->get('flash')->addMessage('error', 'Error creating domain: Invalid hostName');
                         return $response->withHeader('Location', '/domain/create')->withStatus(302);
                     }
@@ -1748,12 +1743,7 @@ class DomainsController extends Controller
                 }
    
                 foreach ($nameservers as $index => $nameserver) {
-                    if (preg_match("/^-|^\.-|-\.$|^\.$/", $nameserver)) {
-                        $this->container->get('flash')->addMessage('error', 'Invalid hostName');
-                        return $response->withHeader('Location', '/domain/update/'.$domainName)->withStatus(302);
-                    }
-                    
-                    if (!preg_match('/^([A-Z0-9]([A-Z0-9-]{0,61}[A-Z0-9]){0,1}\.){1,125}[A-Z0-9]([A-Z0-9-]{0,61}[A-Z0-9])$/i', $nameserver) && strlen($nameserver) < 254) {
+                    if (!isValidAsciiHostname($nameserver)) {
                         $this->container->get('flash')->addMessage('error', 'Invalid hostName');
                         return $response->withHeader('Location', '/domain/update/'.$domainName)->withStatus(302);
                     }

@@ -1302,7 +1302,7 @@ function processDomainCreate($conn, $db, $xml, $clid, $database_type, $trans, $m
 
         if (count($hostAttr_list) > 0) {
             foreach ($hostAttr_list as $node) {
-                $hostName = strtoupper((string)$node->xpath('//domain:hostName')[0]);
+                $hostName = strtoupper((string)($node->xpath('./domain:hostName')[0] ?? ''));
 
                 if (!validateHostName($hostName)) {
                     sendEppError($conn, $db, 2005, 'Invalid domain:hostName', $clTRID, $trans);

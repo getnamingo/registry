@@ -10,6 +10,19 @@ To upgrade from v1.0.32 or any later version to the latest release:
 bash <(wget -qO- https://namingo.org/upgrade.sh)
 ```
 
+### v1.0.43 — Audit existing hostnames
+
+Update the control panel, EPP and automation together. EPP clients must submit internationalized hostnames as ASCII A-labels (Punycode). The panel's host creation form still converts Unicode names.
+
+On existing registries, run this read-only check once during the upgrade, before the next zone export.
+
+```bash
+cd /var/www/cp
+php bin/audit-hostnames.php
+```
+
+Exit code 0 means all hosts passed, 2 lists hosts for review and 1 indicates an error. Check the reported host IDs and their delegations with the sponsoring registrars. Correct affected names and rerun the audit. Zone export logs and skips invalid NS targets and glue. A domain with no remaining valid nameservers loses its delegation and its DS records are omitted.
+
 ### v1.0.43 — Payment gateways and grace credits
 
 The standard upgrade clears only exact matches for the old sample payment credentials in the control panel `.env`. It preserves configured values. Docker users should remove any sample credentials from their deployment environment.

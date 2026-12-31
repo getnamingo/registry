@@ -134,7 +134,7 @@ function processHostDelete($conn, $db, $xml, $clid, $database_type, $trans, bool
     $hostName = strtolower((string)$hostName);
 
     // Validation for host name
-    if (!validateHostName($hostName)) {
+    if (!validateHostName($hostName, allowLegacy: true)) {
         sendEppError($conn, $db, 2005, 'Invalid host name', $clTRID, $trans);
         return;
     }
