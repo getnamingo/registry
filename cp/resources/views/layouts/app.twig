@@ -184,6 +184,11 @@
                     <a class="dropdown-item" href="{{route('registrarcreate')}}">
                       {{ __('Create Registrar') }}
                     </a>
+                    {% if onboardingEnabled and auth.isLogin and roles is defined and not isAdminImpersonation %}
+                    <a class="dropdown-item" href="/onboarding/admin">
+                      {{ __('Registrar Applications') }}
+                    </a>
+                    {% endif %}
                     <div class="dropdown-divider"></div>
                     <a class="dropdown-item" href="{{route('notifyRegistrars')}}">
                       {{ __('Notify Registrars') }}

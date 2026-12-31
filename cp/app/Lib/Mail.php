@@ -27,7 +27,8 @@ class Mail
 {
     public static function send($subject, $body, $from=[], $to=[], $info=[])
     {
-        if (envi('MAIL_DRIVER') == 'utopia') {
+        $driver = $info['driver'] ?? envi('MAIL_DRIVER');
+        if ($driver == 'utopia') {
             try {
                 $message = new Email(
                     from: [$from['email']],
@@ -50,7 +51,7 @@ class Mail
                 echo "Message could not be sent. Error: {$e->getMessage()}";
                 return false;
             }
-        } else if (envi('MAIL_DRIVER') == 'smtp') {
+        } else if ($driver == 'smtp') {
             $mail = new PHPMailer(true);
             try {
                 $mail->SMTPDebug = 0;
@@ -76,7 +77,7 @@ class Mail
                 echo "Message could not be sent. Mailer Error: {$mail->ErrorInfo}";
                 return false;
             }
-        } else if (envi('MAIL_DRIVER') == 'msg') {
+        } else if ($driver == 'msg') {
             $url = 'http://127.0.0.1:8250';
             $data = [
                 'type' => 'sendmail',
