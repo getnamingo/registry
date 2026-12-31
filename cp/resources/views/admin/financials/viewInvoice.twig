@@ -33,7 +33,8 @@
                     <p class="h3">{{ __('Provider') }} / {{ __('Registry') }}</p>
                     <address>
                       {{ company_name }}<br>
-                      {{ vat_number }}<br>
+                      {% if company_number %}{{ __('Company Number') }}: {{ company_number }}<br>{% endif %}
+                      {% if vat_number %}{{ __('VAT Number') }}: {{ vat_number }}<br>{% endif %}
                       {{ address }}<br>
                       {{ address2 }}<br>
                       {{ cc }}<br>
@@ -44,7 +45,8 @@
                     <p class="h3">{{ __('Client') }} / {{ __('Registrar') }}</p>
                     <address>
                       {{ billing.org }}<br>
-                      {{ billing_company }} / {{ billing_vat|default('N/A') }} {% if validVAT %}<svg xmlns="http://www.w3.org/2000/svg" class="icon text-success" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M5 12l5 5l10 -10" /></svg>{% endif %}<br>
+                      {% if billing_company %}{{ __('Company Number') }}: {{ billing_company }}<br>{% endif %}
+                      {% if vat_number and billing_vat %}{{ __('VAT Number') }}: {{ billing_vat }}<br>{% endif %}
                       {{ billing.street1 }}<br>
                       {{ billing.city }}, {{ billing.sp }}<br>
                       {{ billing.pc }}, {{ billing_country }}<br>
@@ -55,14 +57,18 @@
                     <p class="h3">{{ __('Invoice Issued On') }}: {{ invoice_details.issue_date|date("Y-m-d") }}</p>
                   </div>
                   {% set status = invoice_details.payment_status %}
-                  {% if status in ['unpaid', 'overdue'] and invoice_details.due_date %}
+                  {% set dueDate = invoice_details.due_date ? invoice_details.due_date|date('Y-m-d') : null %}
+                  {% if status == 'unpaid' and dueDate and dueDate < 'now'|date('Y-m-d') %}
+                    {% set status = 'overdue' %}
+                  {% endif %}
+                  {% if status in ['unpaid', 'overdue'] and dueDate %}
                     <div class="col-6 text-end">
-                      <p class="h3">{{ __('Due Date') }}: {{ invoice_details.due_date|date("Y-m-d") }}</p>
+                      <p class="h3">{{ __('Due Date') }}: {{ dueDate }}</p>
                     </div>
                   {% endif %}
                   <div class="col-12 my-5">
                     <h1>{{ __('Invoice') }} {{ invoice_details.invoice_number }}</h1>
-                    {{ __('Month-end status (before VAT)') }}
+                    {{ vat_number ? __('Payment status (before VAT)') : __('Payment status') }}
                     <span class="badge 
                         {% if status == 'unpaid' %}bg-red text-red-fg
                         {% elseif status == 'paid' %}bg-green text-green-fg
@@ -104,18 +110,20 @@
                         <td colspan="3" class="text-center">{{ __('No items found.') }}</td>
                     </tr>
                 {% endif %}      
+                  {% if vat_number %}
                   <tr>
                     <td colspan="2" class="strong text-end">{{ __('Subtotal') }}</td>
                     <td class="text-end">{{ netPrice }}</td>
                   </tr>
                   <tr>
-                    <td colspan="2" class="strong text-end">{{ __('Vat Rate') }}</td>
+                    <td colspan="2" class="strong text-end">{{ __('VAT Rate') }}</td>
                     <td class="text-end">{{ vatRate }}</td>
                   </tr>
                   <tr>
                     <td colspan="2" class="strong text-end">{{ __('VAT') }}</td>
                     <td class="text-end">{{ vatAmount }}</td>
                   </tr>
+                  {% endif %}
                   <tr>
                     <td colspan="2" class="fw-bold text-uppercase text-end">{{ __('Total') }}</td>
                     <td class="fw-bold text-end">{{ total }}</td>

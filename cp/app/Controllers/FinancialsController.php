@@ -75,7 +75,10 @@ class FinancialsController extends Controller
 
     public function invoices(Request $request, Response $response)
     {
-        return view($response,'admin/financials/invoices.twig');
+        $db = $this->container->get('db');
+        return view($response,'admin/financials/invoices.twig', [
+            'legacyInvoiceMaxId' => (int) $db->selectValue("SELECT value FROM settings WHERE name = 'legacy_invoice_max_id'"),
+        ]);
     }
 
     public function viewInvoice(Request $request, Response $response, $args)
@@ -111,6 +114,11 @@ class FinancialsController extends Controller
             return $response->withHeader('Location', '/invoices')->withStatus(302);
         }
 
+        if ($invoice_details['payment_status'] === 'unpaid'
+            && $invoice_details['id'] <= (int) $db->selectValue("SELECT value FROM settings WHERE name = 'legacy_invoice_max_id'")) {
+            $invoice_details['payment_status'] = 'issued';
+        }
+
         $billing = $db->selectRow('SELECT * FROM registrar_contact WHERE id = ?',
         [ $invoice_details['billing_contact_id'] ]
         );
@@ -126,6 +134,7 @@ class FinancialsController extends Controller
         [ $invoice_details['registrar_id'] ]
         );
         $company_name = $db->selectValue("SELECT value FROM settings WHERE name = 'company_name'");
+        $company_number = $db->selectValue("SELECT value FROM settings WHERE name = 'company_number'");
         $address = $db->selectValue("SELECT value FROM settings WHERE name = 'address'");
         $address2 = $db->selectValue("SELECT value FROM settings WHERE name = 'address2'");
         $cc = $db->selectValue("SELECT value FROM settings WHERE name = 'cc'");
@@ -176,16 +185,18 @@ class FinancialsController extends Controller
         $allTransactions = array_merge((array) $statement, (array) $refunds);
         usort($allTransactions, fn($a, $b) => strtotime($a['date']) <=> strtotime($b['date']));
 
-        $vatCalculator = new VatCalculator();
-        $vatCalculator->setBusinessCountryCode(strtoupper($cc));
-        $grossPrice = $vatCalculator->calculate($invoice_details['total_amount'], strtoupper($billing['cc']));
-        $taxRate = $vatCalculator->getTaxRate();
-        $netPrice = $vatCalculator->getNetPrice(); 
-        $taxValue = $vatCalculator->getTaxValue(); 
-        if ($vatCalculator->shouldCollectVAT(strtoupper($billing['cc']))) {
-            $validVAT = $vatCalculator->isValidVatNumberFormat($vat_number);
-        } else {
-            $validVAT = null;
+        $vat_number = invoiceVatNumber((string) $vat_number, (string) $cc);
+        $netPrice = $grossPrice = $invoice_details['total_amount'];
+        $taxRate = $taxValue = 0;
+        if ($vat_number !== null) {
+            $billing_vat = invoiceVatNumber((string) $billing_vat, $billing['cc']);
+            $ukRegistry = str_starts_with($vat_number, 'GB');
+            $vatCalculator = new VatCalculator($ukRegistry ? ['rules' => ['GB' => 0.20]] : []);
+            $vatCalculator->setBusinessCountryCode($ukRegistry ? 'GB' : strtoupper($cc));
+            // UK registrar services use the domestic rate only for UK business customers.
+            $grossPrice = $vatCalculator->calculate($netPrice, strtoupper($billing['cc']), company: $ukRegistry);
+            $taxRate = $vatCalculator->getTaxRate();
+            $taxValue = $vatCalculator->getTaxValue();
         }
         $billing_country = $iso3166->alpha2($billing['cc']);
         $billing_country = $billing_country['name'];
@@ -210,6 +221,7 @@ class FinancialsController extends Controller
             'billing_vat' => $billing_vat,
             'statement' => $allTransactions,
             'company_name' => $company_name,
+            'company_number' => $company_number,
             'address' => $address,
             'address2' => $address2,
             'cc' => $cc,
@@ -218,7 +230,6 @@ class FinancialsController extends Controller
             'email' => $email,
             'vatRate' => $formattedVatRate,
             'vatAmount' => $formattedVatAmount,
-            'validVAT' => $validVAT,
             'netPrice' => $formattedNetPrice,
             'total' => $formattedTotalAmount,
             'currentUri' => $uri,

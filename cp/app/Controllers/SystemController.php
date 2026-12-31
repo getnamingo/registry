@@ -67,9 +67,19 @@ class SystemController extends Controller
             // Error message initialization
             $error = '';
 
+            foreach (['registryOperator', 'registryCompanyNumber'] as $field) {
+                $data[$field] = trim((string) ($data[$field] ?? ''));
+            }
+            if (isset($data['registryOperatorVat'])) {
+                $data['registryOperatorVat'] = strtoupper(trim($data['registryOperatorVat']));
+            }
+            if (($data['registryOperatorVat'] ?? '') !== '' && !invoiceVatNumber($data['registryOperatorVat'], $data['contactCc'] ?? '')) {
+                $error .= "Enter a valid VAT number with the registry country prefix, or leave it blank.\n";
+            }
+
             // Check each field
             foreach ($data as $key => $value) {
-                if (empty($value)) {
+                if ($key !== 'registryOperatorVat' && empty($value)) {
                     // Construct error message
                     $error .= "Error: '$key' cannot be empty.\n";
                 }
@@ -112,6 +122,7 @@ class SystemController extends Controller
 
                 $settingsMap = [
                     'registryOperator'    => 'company_name',
+                    'registryCompanyNumber' => 'company_number',
                     'registryOperatorVat' => 'vat_number',
                     'contactAddress'      => 'address',
                     'contactAddress2'     => 'address2',
@@ -191,6 +202,7 @@ class SystemController extends Controller
         $countries = $iso3166->all();
         $db = $this->container->get('db');
         $company_name = $db->selectValue("SELECT value FROM settings WHERE name = 'company_name'");
+        $company_number = $db->selectValue("SELECT value FROM settings WHERE name = 'company_number'");
         $vat_number = $db->selectValue("SELECT value FROM settings WHERE name = 'vat_number'");
         $address = $db->selectValue("SELECT value FROM settings WHERE name = 'address'");
         $address2 = $db->selectValue("SELECT value FROM settings WHERE name = 'address2'");
@@ -220,6 +232,7 @@ class SystemController extends Controller
         
         return view($response,'admin/system/registry.twig', [
             'company_name' => $company_name,
+            'company_number' => $company_number,
             'vat_number' => $vat_number,
             'address' => $address,
             'address2' => $address2,

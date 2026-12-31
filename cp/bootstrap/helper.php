@@ -1281,6 +1281,30 @@ function generateIanaIdnTable(string $regex, array $metadata): string {
     return $output;
 }
 
+function registrarRdapServer($db, string $server): string
+{
+    $server = trim($server);
+    return $server !== '' ? $server : trim((string) $db->selectValue("SELECT value FROM settings WHERE name = 'rdap_server'"));
+}
+
+// Validate the local format only. Never infer a VAT ID from a company number.
+function invoiceVatNumber(string $number, string $country): ?string
+{
+    $number = strtoupper(trim($number));
+    if ($number === '' || !(new \Mpociot\VatCalculator\VatCalculator())->isValidVatNumberFormat($number)) {
+        return null;
+    }
+
+    $country = strtoupper(trim($country));
+    $prefix = substr($number, 0, 2);
+    $code = $prefix === 'EL' ? 'GR' : $prefix;
+    if ($code === 'GB' && in_array($country, ['UK', 'UNITED KINGDOM'], true)) {
+        return $number;
+    }
+    $name = (new \League\ISO3166\ISO3166())->alpha2($code)['name'];
+    return $country === $code || $country === strtoupper($name) ? $number : null;
+}
+
 function isValidHostname($hostname) {
     if (!mb_detect_encoding($hostname, 'ASCII', true)) {
         $hostname = idn_to_ascii($hostname, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46);

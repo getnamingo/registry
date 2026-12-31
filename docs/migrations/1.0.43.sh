@@ -7,6 +7,33 @@ case "${1:-}" in
     *) echo "Usage: $0 {pre|post|reporting}" >&2; exit 2 ;;
 esac
 
+# Record the invoice cutoff once, including on Docker upgrades.
+db_sql() {
+    database=${NAMINGO_DB_MAIN:-${NAMINGO_DB_NAME:-registry}}
+    case "$NAMINGO_DB_DRIVER" in
+        mariadb)
+            MYSQL_PWD=$NAMINGO_DB_PASSWORD mariadb \
+                --host="$NAMINGO_DB_HOST" --port="$NAMINGO_DB_PORT" \
+                --user="$NAMINGO_DB_USER" --database="$database"
+            ;;
+        pgsql)
+            PGPASSWORD=$NAMINGO_DB_PASSWORD psql \
+                --host="$NAMINGO_DB_HOST" --port="$NAMINGO_DB_PORT" \
+                --username="$NAMINGO_DB_USER" --dbname="$database" \
+                -X -v ON_ERROR_STOP=1
+            ;;
+        *) echo "Unsupported database driver: $NAMINGO_DB_DRIVER" >&2; exit 1 ;;
+    esac
+}
+
+db_sql <<'SQL'
+INSERT INTO settings (name, value)
+SELECT 'company_number', '' WHERE NOT EXISTS (SELECT 1 FROM settings WHERE name = 'company_number');
+INSERT INTO settings (name, value)
+SELECT 'legacy_invoice_max_id', (SELECT CONCAT('', COALESCE(MAX(id), 0)) FROM invoices)
+WHERE NOT EXISTS (SELECT 1 FROM settings WHERE name = 'legacy_invoice_max_id');
+SQL
+
 # Docker renders the configuration from the deployment environment.
 [ "${NAMINGO_DEPLOYMENT:-}" != docker ] || exit 0
 

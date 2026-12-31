@@ -10,6 +10,14 @@ To upgrade from v1.0.32 or any later version to the latest release:
 bash <(wget -qO- https://namingo.org/upgrade.sh)
 ```
 
+### v1.0.43 — Registry identity and invoices
+
+Review **Settings → General** before issuing invoices. Enter the registered company name and company number separately. The upgrade preserves the old combined field in the VAT field. If it contains a company number, move it to Company Number and clear VAT. For a registered business, use a VAT ID with its country prefix, such as GB. The panel checks the format locally. It does not verify registration with a tax authority.
+
+The first upgrade records the highest existing invoice ID. Earlier invoices still marked unpaid display **Issued** without a deadline. Stored statuses and balances stay unchanged. New installations start at zero.
+
+For applicants without their own services, WHOIS can be blank and RDAP defaults to the registry's configured HTTPS URL. Administrators creating a registrar in the panel must enter an RDAP server. WHOIS remains optional.
+
 ### v1.0.43 — Audit existing hostnames
 
 Update the control panel, EPP and automation together. EPP clients must submit internationalized hostnames as ASCII A-labels (Punycode). The panel's host creation form still converts Unicode names.

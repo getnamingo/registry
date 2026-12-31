@@ -125,16 +125,21 @@
                       <h3 class="mb-3">{{ __('Operator Details') }}</h3>
 
                       <div class="row g-3 mb-3">
-                          <div class="col-md-6">
-                            <label for="registryOperator" class="form-label required">{{ __('Registry Operator Name') }}</label>
+                          <div class="col-12">
+                            <label for="registryOperator" class="form-label required">{{ __('Registered Company Name') }}</label>
                             <input type="text" class="form-control" id="registryOperator" name="registryOperator" placeholder="{{ __('Enter registry operator\'s name') }}" value="{{ company_name }}" required>
                             <small class="form-hint">{{ __('The official name of the organization operating the registry.') }}</small>
                           </div>
 
                           <div class="col-md-6">
-                            <label for="registryOperatorVat" class="form-label required">{{ __('Registry VAT/Company Number') }}</label>
-                            <input type="text" class="form-control" id="registryOperatorVat" name="registryOperatorVat" placeholder="{{ __('Enter registry operator\'s VAT number') }}" value="{{ vat_number }}" required>
-                            <small class="form-hint">{{ __('Enter the VAT number of the organization operating the registry, or company number if VAT is unavailable.') }}</small>
+                            <label for="registryCompanyNumber" class="form-label required">{{ __('Company Number') }}</label>
+                            <input type="text" class="form-control" id="registryCompanyNumber" name="registryCompanyNumber" value="{{ company_number }}" maxlength="255" required>
+                          </div>
+
+                          <div class="col-md-6">
+                            <label for="registryOperatorVat" class="form-label">{{ __('VAT Number (optional)') }}</label>
+                            <input type="text" class="form-control" id="registryOperatorVat" name="registryOperatorVat" value="{{ vat_number }}">
+                            <small class="form-hint">{{ __('Include the country prefix, such as GB. Leave blank if not VAT registered.') }}</small>
                           </div>
                       </div>
 

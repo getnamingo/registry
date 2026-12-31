@@ -25,6 +25,17 @@
         clipboardPasteAction:"replace",
         printAsHtml:true,
         ajaxResponse:function(url, params, response){
+            const today = '{{ "now"|date("Y-m-d") }}';
+            for (const invoice of response.records) {
+                invoice.status = invoice.payment_status;
+                if (invoice.status === 'unpaid') {
+                    if (invoice.id <= {{ legacyInvoiceMaxId|default(0) }}) {
+                        invoice.status = 'issued';
+                    } else if (invoice.due_date && invoice.due_date.slice(0, 10) < today) {
+                        invoice.status = 'overdue';
+                    }
+                }
+            }
             return response.records;
         },
         layout:"fitColumns",
@@ -48,6 +59,7 @@
                     negativeSign: true
                 };
             }},
+            {title:"{{ __('Status') }}", field:"status", width:115, cssClass:"text-capitalize", responsive:0},
             {title: "{{ __('Actions') }}", formatter: actionsFormatter, headerSort: false, download:false, hozAlign: "center", responsive:0, cellClick:function(e, cell){ e.stopPropagation(); }},
         ]
     });
@@ -62,6 +74,7 @@
                     String(data.invoice_number).toLowerCase().includes(term) ||
                     String(data.registrar_id.name).toLowerCase().includes(term) ||
                     String(data.issue_date).toLowerCase().includes(term) ||
+                    String(data.status).toLowerCase().startsWith(term) ||
                     String(data.total_amount).toLowerCase().includes(term)
                 );
             });
