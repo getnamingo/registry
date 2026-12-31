@@ -1076,7 +1076,7 @@ function processHostUpdate($conn, $db, $xml, $clid, $database_type, $trans, bool
     }
     
     if (isset($hostRem)) {
-        if (!validateHostName($name)) {
+        if (!validateHostName($name, allowLegacy: true)) {
             sendEppError($conn, $db, 2005, 'Invalid host:name', $clTRID, $trans);
             return;
         }
@@ -1334,6 +1334,13 @@ function processDomainUpdate($conn, $db, $xml, $clid, $database_type, $trans, in
     }
 
     if ($domainAddNode !== null) {
+        foreach ($xml->xpath('//domain:add//domain:hostObj | //domain:add//domain:hostAttr/domain:hostName') as $host) {
+            if (!validateHostName((string) $host)) {
+                sendEppError($conn, $db, 2005, 'Invalid domain:' . $host->getName(), $clTRID, $trans);
+                return;
+            }
+        }
+
         $ns = $xml->xpath('//domain:add/domain:ns');
         $hostObjList = $xml->xpath('//domain:add/domain:hostObj');
         $hostAttrList = $xml->xpath('//domain:add/domain:hostAttr');

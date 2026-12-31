@@ -28,6 +28,12 @@ use Swoole\Coroutine;
 $c = require_once 'config.php';
 require_once 'helpers.php';
 
+function isValidZoneHost(string $hostname): bool
+{
+    return str_contains($hostname, '.') && !str_ends_with($hostname, '.')
+        && filter_var($hostname, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false;
+}
+
 $logFilePath = '/var/log/namingo/write_zone.log';
 $log = setupLogger($logFilePath, 'Zone_Generator');
 $log->info('job started.');
@@ -141,9 +147,13 @@ Coroutine::create(function () use ($pool, $log, $c) {
 
                 // NS records for the domain
                 $hasDelegation = false;
-                $sthNsRecords = $pdo->prepare('SELECT DISTINCT host.name FROM domain_host_map INNER JOIN host ON domain_host_map.host_id = host.id WHERE domain_host_map.domain_id = :did');
+                $sthNsRecords = $pdo->prepare('SELECT DISTINCT host.id, host.name FROM domain_host_map INNER JOIN host ON domain_host_map.host_id = host.id WHERE domain_host_map.domain_id = :did');
                 $sthNsRecords->execute([':did' => $did]);
-                while (list($hname) = $sthNsRecords->fetch(PDO::FETCH_NUM)) {
+                while (list($hostId, $hname) = $sthNsRecords->fetch(PDO::FETCH_NUM)) {
+                    if (!isValidZoneHost($hname)) {
+                        $log->error("Skipping invalid NS target for host ID {$hostId} in domain ID {$did} ({$cleanedTld}).");
+                        continue;
+                    }
                     $nsRecord = new ResourceRecord;
                     $nsRecord->setName($dname_clean . '.');
                     $nsRecord->setClass(Classes::INTERNET);
@@ -153,9 +163,13 @@ Coroutine::create(function () use ($pool, $log, $c) {
                 }
 
                 // A/AAAA records for the domain
-                $sthHostRecords = $pdo->prepare("SELECT host.name, host_addr.ip, host_addr.addr FROM host INNER JOIN host_addr ON host.id = host_addr.host_id WHERE host.domain_id = :did ORDER BY host.name");
+                $sthHostRecords = $pdo->prepare("SELECT host.id, host.name, host_addr.ip, host_addr.addr FROM host INNER JOIN host_addr ON host.id = host_addr.host_id WHERE host.domain_id = :did ORDER BY host.name");
                 $sthHostRecords->execute([':did' => $did]);
-                while (list($hname, $type, $addr) = $sthHostRecords->fetch(PDO::FETCH_NUM)) {
+                while (list($hostId, $hname, $type, $addr) = $sthHostRecords->fetch(PDO::FETCH_NUM)) {
+                    if (!isValidZoneHost($hname)) {
+                        $log->error("Skipping invalid glue for host ID {$hostId} in domain ID {$did} ({$cleanedTld}).");
+                        continue;
+                    }
                     $hname_clean = $hname;
                     $hname_clean = ($hname_clean == "$tld.") ? '@' : $hname_clean;
                     $record = new ResourceRecord;

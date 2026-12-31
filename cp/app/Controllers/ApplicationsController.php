@@ -487,12 +487,7 @@ class ApplicationsController extends Controller
                 }
                 
                 foreach ($nameservers as $index => $nameserver) {
-                    if (preg_match("/^-|^\.-|-\.$|^\.$/", $nameserver)) {
-                        $this->container->get('flash')->addMessage('error', 'Error creating application: Invalid hostName');
-                        return $response->withHeader('Location', '/application/create')->withStatus(302);
-                    }
-                    
-                    if (!preg_match('/^([A-Z0-9]([A-Z0-9-]{0,61}[A-Z0-9]){0,1}\.){1,125}[A-Z0-9]([A-Z0-9-]{0,61}[A-Z0-9])$/i', $nameserver) && strlen($nameserver) < 254) {
+                    if (!isValidAsciiHostname($nameserver)) {
                         $this->container->get('flash')->addMessage('error', 'Error creating application: Invalid hostName');
                         return $response->withHeader('Location', '/application/create')->withStatus(302);
                     }
@@ -1147,12 +1142,7 @@ class ApplicationsController extends Controller
                 );
 
                 foreach ($nameservers as $index => $nameserver) {
-                    if (preg_match("/^-|^\.-|-\.$|^\.$/", $nameserver)) {
-                        $this->container->get('flash')->addMessage('error', 'Invalid hostName');
-                        return $response->withHeader('Location', '/application/update/'.$applicationId)->withStatus(302);
-                    }
-                    
-                    if (!preg_match('/^([A-Z0-9]([A-Z0-9-]{0,61}[A-Z0-9]){0,1}\.){1,125}[A-Z0-9]([A-Z0-9-]{0,61}[A-Z0-9])$/i', $nameserver) && strlen($nameserver) < 254) {
+                    if (!isValidAsciiHostname($nameserver)) {
                         $this->container->get('flash')->addMessage('error', 'Invalid hostName');
                         return $response->withHeader('Location', '/application/update/'.$applicationId)->withStatus(302);
                     }
