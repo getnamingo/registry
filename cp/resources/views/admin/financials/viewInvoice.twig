@@ -54,11 +54,15 @@
                   <div class="col-6">
                     <p class="h3">{{ __('Invoice Issued On') }}: {{ invoice_details.issue_date|date("Y-m-d") }}</p>
                   </div>
-                  <div class="col-6 text-end">
-                    <p class="h3">{{ __('Due Date') }}: {{ invoice_details.due_date|date("Y-m-d") }}</p>
-                  </div>
+                  {% set status = invoice_details.payment_status %}
+                  {% if status in ['unpaid', 'overdue'] and invoice_details.due_date %}
+                    <div class="col-6 text-end">
+                      <p class="h3">{{ __('Due Date') }}: {{ invoice_details.due_date|date("Y-m-d") }}</p>
+                    </div>
+                  {% endif %}
                   <div class="col-12 my-5">
-                    <h1>{{ __('Invoice') }} {{ invoice_details.invoice_number }} {% set status = invoice_details.payment_status %}
+                    <h1>{{ __('Invoice') }} {{ invoice_details.invoice_number }}</h1>
+                    {{ __('Month-end status (before VAT)') }}
                     <span class="badge 
                         {% if status == 'unpaid' %}bg-red text-red-fg
                         {% elseif status == 'paid' %}bg-green text-green-fg
@@ -68,7 +72,6 @@
                         {% endif %}">
                         {{ status|capitalize }}
                     </span>
-                    </h1>
                   </div>
                 </div>
                 <table class="table table-transparent table-responsive">
@@ -110,11 +113,11 @@
                     <td class="text-end">{{ vatRate }}</td>
                   </tr>
                   <tr>
-                    <td colspan="2" class="strong text-end">{{ __('Vat Due') }}</td>
+                    <td colspan="2" class="strong text-end">{{ __('VAT') }}</td>
                     <td class="text-end">{{ vatAmount }}</td>
                   </tr>
                   <tr>
-                    <td colspan="2" class="fw-bold text-uppercase text-end">{{ __('Total Due') }}</td>
+                    <td colspan="2" class="fw-bold text-uppercase text-end">{{ __('Total') }}</td>
                     <td class="fw-bold text-end">{{ total }}</td>
                   </tr>
                 </table>

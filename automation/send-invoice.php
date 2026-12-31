@@ -140,21 +140,34 @@ try {
                     continue;
                 }
 
-                $insertStmt = $pdo->prepare("INSERT INTO invoices (registrar_id, billing_contact_id, issue_date, due_date, total_amount, payment_status, created_at) VALUES (:registrarId, :billingContactId, :issueDate, :dueDate, :totalAmount, :paymentStatus, :createdAt)");
+                // Reconstruct closing cash from the locked balance and subsequent ledger entries.
+                $balanceStmt = $pdo->prepare(
+                    'SELECT r.currency, r.accountBalance - COALESCE((
+                         SELECT SUM(amount) FROM payment_history
+                         WHERE registrar_id = r.id AND date >= ?
+                     ), 0) AS closing_balance
+                     FROM registrar r WHERE r.id = ?'
+                );
+                $balanceStmt->execute([$endDate, $row['id']]);
+                $account = $balanceStmt->fetch(PDO::FETCH_ASSOC);
+                $paid = $account['closing_balance'] >= 0;
+                $paymentStatus = $paid ? 'paid' : 'unpaid';
+                $dueDate = $paid ? null : $currentDateTime->modify('+30 days');
+                $notes = $paid
+                    ? "Your account balance covered the charges for $previous."
+                    : sprintf('Your account was short by %s %s at the end of %s. Check your current balance before making a deposit.',
+                        $account['currency'], number_format(-$account['closing_balance'], 2, '.', ''), $previous);
 
-                $dueDateTime = $currentDateTime->modify('+30 days');
+                $insertStmt = $pdo->prepare("INSERT INTO invoices (registrar_id, billing_contact_id, issue_date, due_date, total_amount, payment_status, notes, created_at) VALUES (:registrarId, :billingContactId, :issueDate, :dueDate, :totalAmount, :paymentStatus, :notes, :createdAt)");
 
                 $currentDateTimeMilliseconds = $currentDateTime->format('Y-m-d H:i:s.v');
-                $dueDateTimeMilliseconds = $dueDateTime->format('Y-m-d H:i:s.v');
-
-                $paymentStatus = 'unpaid';
-
                 $insertStmt->bindParam(':registrarId', $row['id'], PDO::PARAM_INT);
                 $insertStmt->bindParam(':billingContactId', $row['billing_contact_id'], PDO::PARAM_INT);
                 $insertStmt->bindParam(':issueDate', $currentDateTimeMilliseconds);
-                $insertStmt->bindParam(':dueDate', $dueDateTimeMilliseconds);
+                $insertStmt->bindValue(':dueDate', $dueDate?->format('Y-m-d H:i:s.v'), $paid ? PDO::PARAM_NULL : PDO::PARAM_STR);
                 $insertStmt->bindParam(':totalAmount', $totalAmount, PDO::PARAM_STR);
                 $insertStmt->bindParam(':paymentStatus', $paymentStatus);
+                $insertStmt->bindValue(':notes', $notes);
                 $insertStmt->bindParam(':createdAt', $currentDateTimeMilliseconds);
                 $insertStmt->execute();
 
@@ -182,8 +195,7 @@ try {
 
             $log->info("Generated invoice {$invoiceIdFormatted} for registrar ID {$row['id']} ({$row['registrar_name']}) - Amount: {$totalAmount}");
 
-            $issueDate = date("Y-m-d");
-            $dueDate = date("Y-m-d", strtotime("+30 days"));
+            $issueDate = $currentDateTime->format('Y-m-d');
 
             if (empty($row['billing_email'])) {
                 $log->warning("Missing billing email for registrar ID {$row['id']}, skipping email.");
@@ -226,8 +238,9 @@ try {
                     'registrar_name' => $row['registrar_name'],
                     'issue_date' => $issueDate,
                     'invoice_number' => $invoiceIdFormatted,
-                    'due_date' => $dueDate,
-                    'total_amount' => $totalAmount,
+                    'payment_status' => $paid ? 'Paid' : 'Unpaid, due ' . $dueDate->format('Y-m-d'),
+                    'payment_note' => $notes,
+                    'total_amount' => $account['currency'] . ' ' . number_format($totalAmount, 2, '.', ''),
                     'credits_section' => $creditsSection,
                     'support_email' => $supportEmail,
                     'support_phone' => $supportPhoneNumber,
