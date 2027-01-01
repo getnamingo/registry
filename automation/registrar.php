@@ -32,6 +32,32 @@ try {
     exit(1);
 }
 
+if (filter_var($c['cron_accounting'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+    try {
+        $legacyMaxId = $pdo->query("SELECT value FROM settings WHERE name = 'legacy_invoice_max_id'")->fetchColumn();
+        if (!ctype_digit((string) $legacyMaxId)) {
+            throw new RuntimeException('Missing or invalid legacy_invoice_max_id');
+        }
+
+        $pending = $pdo->prepare("SELECT i.id FROM invoices i JOIN registrar r ON r.id = i.registrar_id
+            WHERE i.id > ? AND i.payment_status IN ('unpaid', 'overdue') AND r.accountBalance >= 0");
+        $pending->execute([$legacyMaxId]);
+
+        // Recheck the cash balance under lock. Charges have already been debited.
+        $settle = $pdo->prepare("UPDATE invoices SET payment_status = 'paid', updated_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND payment_status IN ('unpaid', 'overdue')
+              AND EXISTS (SELECT 1 FROM registrar WHERE id = invoices.registrar_id AND accountBalance >= 0 FOR UPDATE)");
+        foreach ($pending->fetchAll(PDO::FETCH_COLUMN) as $id) {
+            $settle->execute([$id]);
+            if ($settle->rowCount() === 1) {
+                $log->info("Automatically marked invoice ID $id as paid.");
+            }
+        }
+    } catch (Throwable $e) {
+        $log->error('Invoice settlement failed: ' . $e->getMessage());
+    }
+}
+
 $stmt = $pdo->prepare("SELECT value FROM settings WHERE name = :name");
 $stmt->execute(['name' => 'email']);
 $row = $stmt->fetch();
