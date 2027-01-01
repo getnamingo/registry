@@ -22,7 +22,6 @@
                 <h2 class="page-title">
                   {{ __('Invoices') }}
                 </h2>
-                <div class="text-secondary mt-1">{{ __('Deposits update the account balance. The registry confirms invoice payments manually.') }}</div>
               </div>
               {% if balance < 0 and has_any_role(roles, [4, 8, 64]) %}
                 <div class="col-auto ms-auto d-print-none">
