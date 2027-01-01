@@ -81,6 +81,55 @@ class FinancialsController extends Controller
         ]);
     }
 
+    public function markInvoicePaid(Request $request, Response $response, $id): Response
+    {
+        if (!currentUserHasAnyRole([0])) {
+            return $response->withStatus(403);
+        }
+
+        $db = $this->container->get('db');
+        $flash = $this->container->get('flash');
+        $legacyMaxId = (int) $db->selectValue("SELECT value FROM settings WHERE name = 'legacy_invoice_max_id'");
+        $db->beginTransaction();
+        try {
+            $invoice = $db->selectRow(
+                "SELECT i.invoice_number, r.accountBalance AS balance
+                 FROM invoices i JOIN registrar r ON r.id = i.registrar_id
+                 WHERE i.id = ? AND i.id > ? AND i.payment_status IN ('unpaid', 'overdue')
+                 FOR UPDATE",
+                [$id, $legacyMaxId]
+            );
+            if (!$invoice || $invoice['balance'] < 0) {
+                $db->rollBack();
+                $flash->addMessage('error', $invoice
+                    ? 'The registrar still has a negative balance.'
+                    : 'This invoice cannot be marked as paid.');
+                return $response->withHeader('Location', '/invoices')->withStatus(303);
+            }
+
+            // Charges were debited as they occurred. Settlement only confirms payment.
+            $db->exec("UPDATE invoices SET payment_status = 'paid', updated_at = CURRENT_TIMESTAMP WHERE id = ?", [$id]);
+            $db->insert('users_audit', [
+                'user_id' => $_SESSION['auth_user_id'],
+                'user_event' => 'invoice.mark_paid',
+                'user_resource' => 'control.panel',
+                'user_agent' => substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 255),
+                'user_ip' => substr(get_client_ip(), 0, 45),
+                'event_time' => date('Y-m-d H:i:s'),
+                'user_data' => json_encode(['invoice_id' => (int) $id, 'invoice_number' => $invoice['invoice_number']]),
+            ]);
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->isTransactionActive()) {
+                $db->rollBack();
+            }
+            throw $e;
+        }
+
+        $flash->addMessage('success', 'Invoice marked as paid.');
+        return $response->withHeader('Location', '/invoice/' . $invoice['invoice_number'])->withStatus(303);
+    }
+
     public function viewInvoice(Request $request, Response $response, $args)
     {
         $invoiceNumberPattern = '/^[A-Za-z]+\d+-?\d+$/';
@@ -114,8 +163,8 @@ class FinancialsController extends Controller
             return $response->withHeader('Location', '/invoices')->withStatus(302);
         }
 
-        if ($invoice_details['payment_status'] === 'unpaid'
-            && $invoice_details['id'] <= (int) $db->selectValue("SELECT value FROM settings WHERE name = 'legacy_invoice_max_id'")) {
+        $legacyMaxId = (int) $db->selectValue("SELECT value FROM settings WHERE name = 'legacy_invoice_max_id'");
+        if ($invoice_details['payment_status'] === 'unpaid' && $invoice_details['id'] <= $legacyMaxId) {
             $invoice_details['payment_status'] = 'issued';
         }
 
@@ -127,9 +176,10 @@ class FinancialsController extends Controller
         $billing_company = $db->selectValue("SELECT $companyNumberColumn FROM registrar WHERE id = ?",
         [ $invoice_details['registrar_id'] ]
         );
-        $currency = $db->selectValue('SELECT currency FROM registrar WHERE id = ?',
-        [ $invoice_details['registrar_id'] ]
+        $account = $db->selectRow('SELECT currency, accountBalance AS balance FROM registrar WHERE id = ?',
+            [$invoice_details['registrar_id']]
         );
+        $currency = $account['currency'];
         $billing_vat = $db->selectValue("SELECT $vatNumberColumn FROM registrar WHERE id = ?",
         [ $invoice_details['registrar_id'] ]
         );
@@ -216,6 +266,9 @@ class FinancialsController extends Controller
         // Pass formatted values to Twig
         return view($response, 'admin/financials/viewInvoice.twig', [
             'invoice_details' => $invoice_details,
+            'showSettlement' => currentUserHasAnyRole([0]) && $invoice_details['id'] > $legacyMaxId
+                && in_array($invoice_details['payment_status'], ['unpaid', 'overdue'], true),
+            'balanceCovered' => $account['balance'] >= 0,
             'billing' => $billing,
             'billing_company' => $billing_company,
             'billing_vat' => $billing_vat,
