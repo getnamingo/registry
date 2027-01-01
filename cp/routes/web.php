@@ -180,6 +180,7 @@ $app->group('', function ($route) {
 
     $route->get('/invoices', FinancialsController::class .':invoices')->setName('invoices');
     $route->get('/invoice/{invoice}', FinancialsController::class . ':viewInvoice')->setName('viewInvoice');
+    $route->post('/invoice/{id:[0-9]+}/mark-paid', FinancialsController::class . ':markInvoicePaid')->setName('markInvoicePaid');
     $route->map(['GET', 'POST'], '/deposit', FinancialsController::class .':deposit')->setName('deposit');
     $route->post('/payment/{gateway}/create', FinancialsController::class . ':createPayment')->setName('payment.create');
     $route->map(['GET', 'POST'], '/payment-cancel', FinancialsController::class .':cancel')->setName('cancel');
